@@ -1,466 +1,486 @@
-import os
+from flask import Flask, render_template_string, request, jsonify
 import requests
-import telebot
 
-# توكن البوت الخاص بك
-TOKEN = "9217763166:AAEJW2mxUf6aByZoX9TQ1zIG2n5nhyuDheA"
-bot = telebot.TeleBot(TOKEN)
+app = Flask(__name__)
 
-# قائمة معرفات البانرات المعتمدة الفارغة
-VALID_BANNERS = set()
+# مفتاح الـ API الخاص بك
+API_KEY = "22zOp5DPqpJD-6mK0Nlusfp0Gw0WbYbVzs7Mecf7X7o"
+API_URL = "https://api.gameskinbo.com/ff-info/get"
+ITEM_DATA_URL = "https://raw.githubusercontent.com/abdelahidz1-hash/info-playr-ff/main/itemData.json"
 
-
-# دالة لتأمين رموز الماركدون لمنع أخطاء التليجرام
-def escape_md(val):
-  if val is None or val == "ɴ/ᴀ":
-    return "ɴ/ᴀ"
-  return (
-      str(val)
-      .replace("_", "\\_")
-      .replace("*", "\\*")
-      .replace("`", "\\`")
-  )
+ITEM_DATA_CACHE = None
 
 
-# أمر البداية /start
-@bot.message_handler(commands=["start"])
-def send_welcome(message):
-  bot.reply_to(
-      message,
-      "ᴡᴇʟᴄᴏᴍᴇ! ʏᴏᴜʀ ʙᴏᴛ ɪs wᴏʀᴋɪɴɢ sᴜᴄᴄᴇssꜰᴜʟʟʏ.\n\n"
-      "ᴛʏᴘᴇ /help ᴛᴏ sᴇᴇ ᴛʜᴇ ᴀᴠᴀɪʟᴀʙʟᴇ ᴄᴏᴍᴍᴀɴᴅs ᴀɴᴅ ʜᴏw ᴛᴏ ᴜsᴇ ᴛʜᴇᴍ.",
-      parse_mode="Markdown",
-  )
+def load_item_data():
+    global ITEM_DATA_CACHE
+    if ITEM_DATA_CACHE is not None:
+        return ITEM_DATA_CACHE
+
+    resp = requests.get(ITEM_DATA_URL, timeout=20)
+    resp.raise_for_status()
+    raw = resp.json()
+
+    items_list = raw if isinstance(raw, list) else raw.get("items") or raw.get("data") or []
+    by_id = {}
+    for entry in items_list:
+        if isinstance(entry, dict):
+            item_id = entry.get("itemID") or entry.get("itemId") or entry.get("id")
+            if item_id is not None:
+                by_id[str(item_id).strip()] = entry
+
+    ITEM_DATA_CACHE = by_id
+    return ITEM_DATA_CACHE
 
 
-# أمر المساعدة /help
-@bot.message_handler(commands=["help"])
-def send_help(message):
-  bot.reply_to(
-      message,
-      "📱 **ᴀᴠᴀɪʟᴀʙʟᴇ ᴄᴏᴍᴍᴀɴْدs:**\n"
-      "━━━━━━━━━━━━━━━━\n"
-      "• **ᴘʟᴀʏᴇʀ ɪɴғᴏ:** `/info <UID>`\n"
-      "  *ᴇxᴀᴍᴘʟᴇ:* `/info 7876206533`\n\n"
-      "• **sᴇᴀʀᴄʜ by ɴᴀᴍᴇ:** `/search <Name>` أو `/ser <Name>`\n"
-      "  *ᴇxᴀᴍᴘʟᴇ:* `/search xMaSrY`\n\n"
-      "• **ᴄʟᴀɴ ɪɴғᴏ:** `/clan <Clan ID>`\n"
-      "  *ᴇxᴀᴍᴘʟᴇ:* `/clan 30512345`\n\n"
-      "• **ʟᴇᴠᴇʟ ɪɴғᴏ:** `/level <UID>`\n"
-      "  *ᴇxᴀᴍᴘʟᴇ:* `/level 4485827054`\n\n"
-      "• **ᴏᴜᴛғɪᴛ ɪɴғᴏ:** `/outfit <UID>`\n"
-      "  *ᴇxᴀᴍᴘʟᴇ:* `/outfit 4485827054`\n"
-      "━━━━━━━━━━━━━━━━",
-      parse_mode="Markdown",
-  )
+def extract_outfit_ids(payload):
+    found_ids = []
+    seen = set()
+    outfit_keys = {
+        "outfit", "clothes", "cloth", "equippeditems", "equipped_items",
+        "dress", "costume", "avatar", "skin", "items", "itemids", "item_ids"
+    }
+
+    def add_id(val):
+        if isinstance(val, (str, int)):
+            s = str(val).strip()
+            if s and s not in seen:
+                seen.add(s)
+                found_ids.append(s)
+
+    def walk(obj, parent_key=""):
+        if isinstance(obj, dict):
+            for k, v in obj.items():
+                k_low = str(k).lower()
+                if k_low in {"itemid", "item_id"}:
+                    add_id(v)
+                elif k_low in outfit_keys:
+                    if isinstance(v, list):
+                        for item in v:
+                            if isinstance(item, dict):
+                                add_id(item.get("itemID") or item.get("itemId") or item.get("id"))
+                            else:
+                                add_id(item)
+                    elif isinstance(v, dict):
+                        for sub_v in v.values():
+                            add_id(sub_v)
+                    else:
+                        add_id(v)
+                else:
+                    walk(v, k_low)
+        elif isinstance(obj, list):
+            for item in obj:
+                if parent_key in outfit_keys and isinstance(item, (str, int)):
+                    add_id(item)
+                else:
+                    walk(item, parent_key)
+
+    walk(payload)
+    return found_ids
 
 
-# أمر لجلب البيانات من الـ API عبر إدخال الآي دي الخاص باللاعب
-@bot.message_handler(commands=["info"])
-def fetch_info(message):
-  args = message.text.split()
-  if len(args) > 1:
-    uid = args[1]
-  else:
-    bot.reply_to(
-        message,
-        "⚠️ ᴘʟᴇᴀsᴇ wʀɪᴛᴇ ᴛʜᴇ ᴜɪᴅ ᴄᴏʀʀᴇᴄᴛʟʏ ɴᴇxᴛ ᴛᴏ ᴛʜᴇ ᴄᴏᴍᴍᴀɴᴅ.\nᴇxᴀᴍᴘʟᴇ:\n`/info"
-        " 7876206533`",
-        parse_mode="Markdown",
-    )
-    return
+HTML_PAGE = """
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>𝐈𝐍𝐅𝐎 𝐏𝐋𝐀𝐘𝐄𝐑 𝐅𝐅</title>
+    <style>
+        :root {
+            --bg-main: #050505;
+            --bg-card: #0c0c0f;
+            --bg-input: #141418;
+            --bg-btn: #0b0b0d;
+            --border-dark: #23232a;
+            --neon-green: #00ff88;
+            --neon-glow: rgba(0, 255, 136, 0.28);
+            --text-main: #f3f4f6;
+            --text-muted: #71717a;
+            --accent-val: #e4e4e7;
+        }
 
-  try:
-    r = requests.get(f"http://de26.spaceify.eu:26080/info?uid={uid}", timeout=20)
+        * {
+            box-sizing: border-box;
+        }
 
-    if r.status_code == 200:
-      data = r.json()
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: radial-gradient(circle at top, #121218 0%, var(--bg-main) 70%);
+            color: var(--text-main);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            padding: 20px;
+            margin: 0;
+        }
 
-      def get_val(*keys):
-        def search_dict(d):
-          if not isinstance(d, dict):
-            return None
-          for k in keys:
-            if k in d and d[k] is not None:
-              return d[k]
-          for k, v in d.items():
-            if isinstance(v, dict):
-              res = search_dict(v)
-              if res is not None:
-                return res
-          return None
+        .container {
+            width: 100%;
+            max-width: 520px;
+            background: var(--bg-card);
+            padding: 28px 24px;
+            border-radius: 18px;
+            border: 1px solid var(--border-dark);
+            box-shadow: 0 20px 50px rgba(0, 0, 0, 0.85), 0 0 25px rgba(0, 255, 136, 0.04);
+        }
 
-        val = search_dict(data)
-        return val if val is not None else "ɴ/ᴀ"
+        h2 {
+            text-align: center;
+            color: var(--neon-green);
+            text-shadow: 0 0 14px var(--neon-glow);
+            margin: 0 0 22px 0;
+            font-size: 22px;
+            letter-spacing: 1px;
+        }
 
-      name = escape_md(
-          get_val("name", "nickname", "AccountName", "userName", "accountName")
-      )
-      level = get_val("level", "AccountLevel", "lvl", "accountLevel")
-      uid_val = get_val("uid", "accountId", "account_id") or uid
-      exp = get_val(
-          "exp", "AccountExp", "experience", "accountExp", "currentExp"
-      )
-      likes = get_val(
-          "likes", "AccountLikes", "like", "accountLikes", "liked", "counter"
-      )
-      region = get_val("region", "AccountRegion", "server", "accountRegion")
+        input, select, button {
+            width: 100%;
+            padding: 13px 15px;
+            margin-top: 12px;
+            border-radius: 10px;
+            border: 1px solid var(--border-dark);
+            background: var(--bg-input);
+            color: var(--text-main);
+            font-size: 15px;
+            outline: none;
+            transition: border-color 0.25s, box-shadow 0.25s, background 0.25s, transform 0.15s;
+        }
 
-      # استخدام رابط الصورة الثابت الذي طلبته فوق معلومات اللاعب
-      banner_url = "https://i.ibb.co/MyNThqFz/1793135688578.jpg"
+        input::placeholder {
+            color: var(--text-muted);
+        }
 
-      text = (
-          f"👤 **ᴘʟᴀʏᴇʀ ɪɴғᴏʀᴍᴀᴛɪᴏɴ:**\n"
-          f"━━━━━━━━━━━━━━━━\n"
-          f"• **ɴᴀᴍᴇ:** {name}\n"
-          f"• **ᴜɪᴅ:** `{uid_val}`\n"
-          f"• **ʟᴇᴠᴇʟ:** {level}\n"
-          f"• **ᴇxᴘ:** {exp}\n"
-          f"• **ʟɪᴋᴇs:** {likes}\n"
-          f"• **ʀᴇɢɪᴏɴ:** {region}\n"
-          f"━━━━━━━━━━━━━━━━"
-      )
+        input:focus, select:focus {
+            border-color: var(--neon-green);
+            box-shadow: 0 0 12px var(--neon-glow);
+        }
 
-      try:
-        bot.send_photo(
-            message.chat.id,
-            banner_url,
-            caption=text,
-            parse_mode="Markdown",
-            reply_to_message_id=message.message_id,
+        button {
+            background: var(--bg-btn);
+            border: 1px solid #2b2b34;
+            color: var(--neon-green);
+            font-weight: bold;
+            letter-spacing: 1px;
+            cursor: pointer;
+            margin-top: 18px;
+            box-shadow: 0 6px 18px rgba(0, 0, 0, 0.65);
+        }
+
+        button:hover:not(:disabled) {
+            background: #121216;
+            border-color: var(--neon-green);
+            box-shadow: 0 0 16px var(--neon-glow);
+        }
+
+        button:active:not(:disabled) {
+            transform: scale(0.99);
+        }
+
+        button:disabled {
+            opacity: 0.6;
+            cursor: not-allowed;
+        }
+
+        .progress-wrapper {
+            display: none;
+            margin-top: 18px;
+            width: 100%;
+            height: 8px;
+            background: #141419;
+            border-radius: 999px;
+            overflow: hidden;
+            border: 1px solid #23232c;
+        }
+
+        .progress-bar {
+            width: 0%;
+            height: 100%;
+            background: linear-gradient(90deg, #00b862, var(--neon-green));
+            box-shadow: 0 0 14px var(--neon-green);
+            border-radius: 999px;
+            transition: width 10s linear;
+        }
+
+        .result {
+            margin-top: 22px;
+            background: #08080a;
+            padding: 16px 18px;
+            border-radius: 14px;
+            border: 1px solid #1d1d24;
+            display: none;
+        }
+
+        .row {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 12px;
+            padding: 9px 0;
+            border-bottom: 1px solid #16161c;
+            font-size: 14px;
+        }
+
+        .row:last-child {
+            border-bottom: none;
+        }
+
+        .label {
+            color: var(--neon-green);
+            font-weight: 700;
+            text-shadow: 0 0 10px var(--neon-glow);
+            white-space: nowrap;
+        }
+
+        .value {
+            font-weight: 600;
+            color: var(--accent-val);
+            text-align: left;
+            word-break: break-word;
+        }
+
+        .outfit-section {
+            margin-top: 16px;
+            padding-top: 14px;
+            border-top: 1px solid #1d1d24;
+        }
+
+        .outfit-title {
+            color: var(--neon-green);
+            font-weight: 700;
+            font-size: 15px;
+            text-shadow: 0 0 10px var(--neon-glow);
+            margin-bottom: 10px;
+        }
+
+        .outfit-item {
+            background: #0c0c10;
+            border: 1px solid #1c1c24;
+            border-radius: 10px;
+            padding: 10px 12px;
+            margin-bottom: 8px;
+            font-size: 13px;
+        }
+
+        .outfit-meta {
+            color: #a1a1aa;
+            font-size: 12px;
+            margin-top: 4px;
+            direction: ltr;
+            text-align: left;
+        }
+
+        .error {
+            color: #ff4d6d;
+            text-align: center;
+            margin-top: 14px;
+            font-size: 14px;
+        }
+
+        pre {
+            overflow-x: auto;
+            font-size: 12px;
+            color: #a1a1aa;
+            direction: ltr;
+            text-align: left;
+            background: #040406;
+            padding: 12px;
+            border-radius: 10px;
+            border: 1px solid #1b1b22;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h2>𝐈𝐍𝐅𝐎 𝐏𝐋𝐀𝐘𝐄𝐑 𝐅𝐅</h2>
+        <input type="number" id="uid" placeholder="𝐈𝐃 𝐏𝐋𝐀𝐘𝐄𝐑">
+        <select id="region">
+            <option value="ME">𝐌𝐄</option>
+            <option value="BD">𝐁𝐃</option>
+            <option value="IND">𝐈𝐍𝐃</option>
+            <option value="ID">𝐈𝐃</option>
+            <option value="BR">𝐁𝐑</option>
+            <option value="US">𝐔𝐒</option>
+            <option value="SG">𝐒𝐆</option>
+            <option value="PK">𝐁𝐊</option>
+        </select>
+        <button id="submitBtn" onclick="fetchPlayer()">𝐆𝐄𝐓 𝐈𝐍𝐅𝐎𝐑𝐌𝐀𝐓𝐈𝐎𝐍</button>
+
+        <div id="progressWrapper" class="progress-wrapper">
+            <div id="progressBar" class="progress-bar"></div>
+        </div>
+
+        <div id="status" class="error"></div>
+        <div id="result" class="result"></div>
+    </div>
+
+    <script>
+        function startTenSecondBar() {
+            const wrapper = document.getElementById('progressWrapper');
+            const bar = document.getElementById('progressBar');
+
+            wrapper.style.display = 'block';
+            bar.style.transition = 'none';
+            bar.style.width = '0%';
+
+            void bar.offsetWidth;
+
+            bar.style.transition = 'width 10s linear';
+            bar.style.width = '100%';
+
+            return new Promise((resolve) => {
+                setTimeout(resolve, 10000);
+            });
+        }
+
+        function stopProgressBar() {
+            const wrapper = document.getElementById('progressWrapper');
+            const bar = document.getElementById('progressBar');
+            bar.style.transition = 'none';
+            bar.style.width = '0%';
+            wrapper.style.display = 'none';
+        }
+
+        async function fetchPlayer() {
+            const uid = document.getElementById('uid').value.trim();
+            const region = document.getElementById('region').value;
+            const resBox = document.getElementById('result');
+            const statusBox = document.getElementById('status');
+            const btn = document.getElementById('submitBtn');
+
+            statusBox.innerText = '';
+            resBox.style.display = 'none';
+
+            if (!uid) {
+                statusBox.className = 'error';
+                statusBox.innerText = 'يرجى إدخال 𝐈𝐃 𝐏𝐋𝐀𝐘𝐄𝐑 أولاً.';
+                return;
+            }
+
+            btn.disabled = true;
+
+            try {
+                const [response] = await Promise.all([
+                    fetch(`/api/player?uid=${uid}&region=${region}`),
+                    startTenSecondBar()
+                ]);
+
+                const data = await response.json();
+                stopProgressBar();
+                btn.disabled = false;
+
+                if (data.error) {
+                    statusBox.className = 'error';
+                    statusBox.innerText = data.error;
+                    return;
+                }
+
+                const acc = data.AccountInfo || {};
+                const guild = data.GuildInfo || {};
+                const social = data.socialinfo || data.SocialInfo || {};
+                const matchedItems = Array.isArray(data.MatchedOutfitItems) ? data.MatchedOutfitItems : [];
+
+                let outfitHtml = `<div class="outfit-section"><div class="outfit-title">𝐎𝐔𝐓𝐅𝐈𝐓 / 𝐈𝐓𝐄𝐌𝐒</div>`;
+                if (matchedItems.length > 0) {
+                    matchedItems.forEach((it) => {
+                        const info = it.itemData || {};
+                        const title = info.name || info.description || 'غير متوفر';
+                        const iconName = info.icon || 'غير متوفر';
+                        const itemType = info.itemType || '';
+                        outfitHtml += `
+                            <div class="outfit-item">
+                                <div><span class="label">ID:</span> <span class="value">${it.itemID}</span> — <span class="value">${title}</span></div>
+                                <div class="outfit-meta">icon: ${iconName}${itemType ? ` | type: ${itemType}` : ''}</div>
+                            </div>
+                        `;
+                    });
+                } else {
+                    outfitHtml += `<div class="outfit-item"><span class="value">لا توجد معرفات زي مطابقة في البيانات المستلمة</span></div>`;
+                }
+                outfitHtml += `</div>`;
+
+                resBox.innerHTML = `
+                    <div class="row"><span class="label">𝐍𝐀𝐌𝐄 𝐏𝐋𝐀𝐘𝐄𝐑</span><span class="value">${acc.AccountName ?? 'غير متوفر'}</span></div>
+                    <div class="row"><span class="label">𝐄𝐗𝐏 𝐀𝐂𝐂𝐎𝐔𝐍𝐓</span><span class="value">${acc.AccountEXP ?? 'غير متوفر'}</span></div>
+                    <div class="row"><span class="label">LEVEL ACCOUNT:</span><span class="value">${acc.AccountLevel ?? 'غير متوفر'}</span></div>
+                    <div class="row"><span class="label">𝐑𝐄𝐆𝐈𝐎𝐍 𝐏𝐋𝐀𝐘𝐄𝐑:</span><span class="value">${acc.AccountRegion ?? 'غير متوفر'}</span></div>
+                    <div class="row"><span class="label">𝐋𝐈𝐊𝐄 𝐏𝐋𝐀𝐘𝐄𝐑:</span><span class="value">${acc.AccountLikes ?? 'غير متوفر'}</span></div>
+                    <div class="row"><span class="label">𝐋𝐄𝐕𝐄𝐋 𝐏𝐑𝐈𝐌𝐄:</span><span class="value">${acc.PrimeLevel ?? 'غير متوفر'}</span></div>
+                    <div class="row"><span class="label">𝐈𝐃 𝐂𝐋𝐀𝐍:</span><span class="value">${guild.GuildID ?? 'غير متوفر'}</span></div>
+                    <div class="row"><span class="label">𝐋𝐄𝐕𝐄𝐋 𝐂𝐋𝐀𝐍:</span><span class="value">${guild.GuildLevel ?? 'غير متوفر'}</span></div>
+                    <div class="row"><span class="label">𝐌𝐄𝐌𝐁𝐄𝐑</span><span class="value">${guild.GuildMember ?? 'غير متوفر'}</span></div>
+                    <div class="row"><span class="label">NAME CLAN:</span><span class="value">${guild.GuildName ?? 'غير متوفر'}</span></div>
+                    <div class="row"><span class="label">OWNER CLAN:</span><span class="value">${guild.GuildOwner ?? 'غير متوفر'}</span></div>
+                    <div class="row"><span class="label">ID ACCOUNT:</span><span class="value">${social.accountId ?? acc.accountId ?? 'غير متوفر'}</span></div>
+                    <div class="row"><span class="label">LONGUAGE:</span><span class="value">${social.language ?? 'غير متوفر'}</span></div>
+                    <div class="row"><span class="label">BAIO:</span><span class="value">${social.signature ?? social.AccountSignature ?? 'غير متوفر'}</span></div>
+                    ${outfitHtml}
+
+                    <details style="margin-top:14px;">
+                        <summary style="cursor:pointer; color:#71717a; font-size:13px;">عرض البيانات الكاملة (JSON)</summary>
+                        <pre>${JSON.stringify(data, null, 2)}</pre>
+                    </details>
+                `;
+                resBox.style.display = 'block';
+            } catch (e) {
+                stopProgressBar();
+                btn.disabled = false;
+                statusBox.className = 'error';
+                statusBox.innerText = 'حدث خطأ أثناء الاتصال بالخادم.';
+            }
+        }
+    </script>
+</body>
+</html>
+"""
+
+@app.route("/")
+def index():
+    return render_template_string(HTML_PAGE)
+
+@app.route("/api/player")
+def get_player():
+    uid = request.args.get("uid")
+    region = request.args.get("region", "ME")
+
+    if not uid:
+        return jsonify({"error": "يرجى إدخال UID"}), 400
+
+    try:
+        resp = requests.get(
+            API_URL,
+            headers={"x-api-key": API_KEY},
+            params={"uid": uid, "region": region},
+            timeout=15
         )
-      except Exception:
-        bot.reply_to(message, text, parse_mode="Markdown")
+        if resp.status_code == 401:
+            return jsonify({"error": "مفتاح API غير صالح أو مفقود."}), 401
+        elif resp.status_code == 429:
+            return jsonify({"error": "تم تجاوز الحد المسموح للطلبات لهذا المفتاح."}), 429
+        elif resp.status_code != 200:
+            return jsonify({"error": f"خطأ من المصدر ({resp.status_code}): {resp.text}"}), resp.status_code
 
-    else:
-      bot.reply_to(
-          message, f"sᴏʀʀʏ, ᴀɴ ᴇʀʀᴏʀ ᴏᴄᴄᴜʀʀᴇᴅ wɪᴛʜ sᴛᴀᴛᴜs ᴄᴏᴅᴇ: {r.status_code}"
-      )
+        player_data = resp.json()
+        matched_items = []
 
-  except requests.exceptions.RequestException as e:
-    bot.reply_to(
-        message, f"ᴀɴ ᴇʀʀᴏʀ ᴏᴄᴄᴜʀʀᴇᴅ wʜɪʟᴇ ᴄᴏɴɴᴇᴄᴛɪɴɢ ᴛᴏ ᴛʜᴇ sᴇʀᴠᴇʀ:\n{e}"
-    )
+        try:
+            items_by_id = load_item_data()
+            outfit_ids = extract_outfit_ids(player_data)
+            for item_id in outfit_ids:
+                if item_id in items_by_id:
+                    matched_items.append({
+                        "itemID": item_id,
+                        "itemData": items_by_id[item_id]
+                    })
+        except Exception:
+            matched_items = []
 
+        if isinstance(player_data, dict):
+            player_data["MatchedOutfitItems"] = matched_items
 
-# أمر للبحث عن اللاعبين باستخدام اسم اللاعب (/search أو /ser)
-@bot.message_handler(commands=["search", "ser"])
-def search_player(message):
-  args = message.text.split(maxsplit=1)
-  if len(args) > 1:
-    player_name = args[1]
-  else:
-    bot.reply_to(
-        message,
-        "⚠️ ᴘʟᴇᴀsᴇ wʀɪᴛᴇ ᴛʜᴇ ɴᴀᴍᴇ ᴄᴏʀʀᴇᴄᴛʟʏ ɴᴇxᴛ ᴛᴏ ᴛʜᴇ"
-        " ᴄᴏᴍᴍᴀɴᴅ.\nᴇxᴀᴍᴘʟᴇ:\n`/search xMaSrY`",
-        parse_mode="Markdown",
-    )
-    return
+        return jsonify(player_data)
+    except requests.exceptions.RequestException as e:
+        return jsonify({"error": f"فشل الاتصال بالخادم: {str(e)}"}), 500
 
-  try:
-    r = requests.get(
-        "http://de26.spaceify.eu:26080/ser",
-        params={"name": player_name},
-        timeout=20,
-    )
-
-    if r.status_code == 200:
-      data = r.json()
-
-      results = []
-      if isinstance(data, list):
-        results = data
-      elif isinstance(data, dict):
-        for k, v in data.items():
-          if isinstance(v, list):
-            results = v
-            break
-        if not results:
-          results = [data]
-
-      if not results:
-        bot.reply_to(message, "❌ ɴᴏ ᴘʟᴀʏᴇʀs ғᴏᴜɴᴅ wɪᴛʜ ᴛʜɪs ɴᴀᴍᴇ.")
-        return
-
-      text = (
-          f"🔍 **sᴇᴀʀᴄʜ ʀᴇsᴜʟᴛs ғᴏʀ:** `{player_name}`\n━━━━━━━━━━━━━━━━\n"
-      )
-      for i, player in enumerate(results[:10], 1):
-        if isinstance(player, dict):
-
-          def get_p_val(*keys):
-            for k in keys:
-              if k in player and player[k] is not None:
-                return player[k]
-            return "ɴ/ᴀ"
-
-          p_name = get_p_val("name", "nickname", "AccountName", "userName")
-          p_uid = get_p_val("uid", "accountId", "account_id")
-          p_lvl = get_p_val("level", "AccountLevel", "lvl")
-          text += f"• **{i}.** {p_name} | UID: `{p_uid}` | Lvl: {p_lvl}\n"
-        else:
-          text += f"• **{i}.** {player}\n"
-
-      text += "━━━━━━━━━━━━━━━━"
-      bot.reply_to(
-          message,
-          text,
-          parse_mode="Markdown",
-          reply_to_message_id=message.message_id,
-      )
-
-    else:
-      bot.reply_to(
-          message, f"sᴏʀʀʏ, ᴀɴ ᴇʀʀᴏʀ ᴏᴄᴄᴜʀʀᴇᴅ wɪᴛʜ sᴛᴀᴛᴜs ᴄᴏᴅᴇ: {r.status_code}"
-      )
-
-  except requests.exceptions.RequestException as e:
-    bot.reply_to(
-        message, f"ᴀɴ ᴇʀʀᴏʀ ᴏᴄᴄᴜʀʀᴇᴅ wʜɪʟᴇ ᴄᴏɴɴᴇᴄᴛɪɴɢ ᴛᴏ ᴛʜᴇ sᴇʀᴠᴇʀ:\n{e}"
-    )
-
-
-# أمر لجلب بيانات المستوى (Level) عبر إدخال الآي دي الخاص باللاعب
-@bot.message_handler(commands=["level"])
-def fetch_level(message):
-  args = message.text.split()
-  if len(args) > 1:
-    uid = args[1]
-  else:
-    bot.reply_to(
-        message,
-        "⚠️ ᴘʟᴇᴀsᴇ wʀɪᴛᴇ ᴛʜᴇ ᴜɪᴅ ᴄᴏʀʀᴇᴄᴛʟʏ ɴᴇxᴛ ᴛᴏ ᴛʜᴇ ᴄᴏᴍᴍᴀɴᴅ.\nᴇxᴀᴍᴘʟᴇ:\n`/level"
-        " 4485827054`",
-        parse_mode="Markdown",
-    )
-    return
-
-  try:
-    r = requests.get(
-        "http://de26.spaceify.eu:26080/level", params={"uid": uid}, timeout=20
-    )
-
-    if r.status_code == 200:
-      data = r.json()
-
-      def get_val(*keys):
-        def search_dict(d):
-          if not isinstance(d, dict):
-            return None
-          for k in keys:
-            if k in d and d[k] is not None:
-              return d[k]
-          for k, v in d.items():
-            if isinstance(v, dict):
-              res = search_dict(v)
-              if res is not None:
-                return res
-          return None
-
-        val = search_dict(data)
-        return val if val is not None else "ɴ/ᴀ"
-
-      name = get_val(
-          "name", "nickname", "AccountName", "userName", "accountName"
-      )
-      level_val = get_val("level", "AccountLevel", "lvl", "accountLevel")
-      uid_val = get_val("uid", "accountId", "account_id") or uid
-
-      text = (
-          f"📊 **ᴘʟᴀʏᴇʀ ʟᴇᴠᴇʟ ɪɴғᴏʀᴍᴀᴛɪᴏɴ:**\n"
-          f"━━━━━━━━━━━━━━━━\n"
-          f"• **ɴᴀᴍᴇ:** {name}\n"
-          f"• **ᴜɪᴅ:** `{uid_val}`\n"
-          f"• **ʟᴇᴠᴇʟ:** {level_val}\n"
-          f"━━━━━━━━━━━━━━━━"
-      )
-
-      bot.reply_to(
-          message,
-          text,
-          parse_mode="Markdown",
-          reply_to_message_id=message.message_id,
-      )
-
-    else:
-      bot.reply_to(
-          message, f"sᴏʀʀʏ, ᴀɴ ᴇʀʀᴏʀ ᴏᴄᴄᴜʀʀᴇᴅ wɪᴛʜ sᴛᴀᴛᴜs ᴄᴏᴅᴇ: {r.status_code}"
-      )
-
-  except requests.exceptions.RequestException as e:
-    bot.reply_to(
-        message, f"ᴀɴ ᴇʀʀᴏʀ ᴏᴄᴄᴜʀʀᴇᴅ wʜɪʟᴇ ᴄᴏɴɴᴇᴄᴛɪɴɢ ᴛᴏ ᴛʜᴇ sᴇʀᴠᴇʀ:\n{e}"
-    )
-
-
-# أمر لجلب بيانات الكلأن (Guild/Clan) عبر إدخال معرف الكلأن
-@bot.message_handler(commands=["clan"])
-def fetch_clan(message):
-  args = message.text.split()
-  if len(args) > 1:
-    clan_id = args[1]
-  else:
-    bot.reply_to(
-        message,
-        "⚠️ ᴘʟᴇᴀsᴇ wʀɪᴛᴇ ᴛʜᴇ ᴄʟᴀɴ ɪᴅ ᴄᴏʀʀᴇᴄᴛʟʏ ɴᴇxᴛ ᴛᴏ ᴛʜᴇ"
-        " ᴄᴏᴍᴍᴀɴᴅ.\nᴇxᴀᴍᴘʟᴇ:\n`/clan 30512345`",
-        parse_mode="Markdown",
-    )
-    return
-
-  try:
-    r = requests.get(
-        "http://de26.spaceify.eu:26080/clan",
-        params={"clan_id": clan_id},
-        timeout=20,
-    )
-
-    if r.status_code == 200:
-      data = r.json()
-
-      def get_val(*keys):
-        def search_dict(d):
-          if not isinstance(d, dict):
-            return None
-          for k in keys:
-            if k in d and d[k] is not None:
-              return d[k]
-          for k, v in d.items():
-            if isinstance(v, dict):
-              res = search_dict(v)
-              if res is not None:
-                return res
-          return None
-
-        val = search_dict(data)
-        return val if val is not None else "ɴ/ᴀ"
-
-      clan_name = get_val(
-          "clanName", "name", "ClanName", "guildName", "guild_name"
-      )
-      clan_id_val = get_val("clanId", "clan_id", "id", "guildId") or clan_id
-      clan_level = get_val(
-          "clanLevel", "level", "lvl", "ClanLevel", "guildLevel", "guild_level"
-      )
-      member_count = get_val(
-          "memberCount", "members", "member_count", "capacity", "currentMembers"
-      )
-      max_members = get_val(
-          "maxMembers", "max_members", "capacityMax", "limit"
-      )
-      leader_name = get_val(
-          "leaderName", "leader", "masterName", "captainName", "ownerName"
-      )
-
-      text = (
-          f"🛡️ **ᴄʟᴀɴ ɪɴғᴏʀᴍᴀᴛɪᴏɴ:**\n"
-          f"━━━━━━━━━━━━━━━━\n"
-          f"• **ɴᴀᴍᴇ:** {clan_name}\n"
-          f"• **ᴄʟᴀɴ ɪᴅ:** `{clan_id_val}`\n"
-          f"• **ʟᴇᴠᴇʟ:** {clan_level}\n"
-          f"• **ᴍᴇᴍʙᴇʀs:** {member_count}/{max_members}\n"
-          f"• **ʟᴇᴀᴅᴇʀ:** {leader_name}\n"
-          f"━━━━━━━━━━━━━━━━"
-      )
-
-      bot.reply_to(
-          message,
-          text,
-          parse_mode="Markdown",
-          reply_to_message_id=message.message_id,
-      )
-
-    else:
-      bot.reply_to(
-          message, f"sᴏʀʀʏ, ᴀɴ ᴇʀʀᴏʀ ᴏᴄᴄᴜʀʀᴇᴅ wɪᴛʜ sᴛᴀᴛᴜs ᴄᴏᴅᴇ: {r.status_code}"
-      )
-
-  except requests.exceptions.RequestException as e:
-    bot.reply_to(
-        message, f"ᴀɴ ᴇʀʀᴏʀ ᴏᴄᴄᴜʀʀᴇᴅ wʜɪʟᴇ ᴄᴏɴɴᴇᴄᴛɪɴɢ ᴛᴏ ᴛʜᴇ sᴇʀᴠᴇʀ:\n{e}"
-    )
-
-
-# أمر لجلب مظهر / ملابس اللاعب (Outfit)
-@bot.message_handler(commands=["outfit"])
-def fetch_outfit(message):
-  args = message.text.split()
-  if len(args) > 1:
-    uid = args[1]
-  else:
-    bot.reply_to(
-        message,
-        "⚠️ ᴘʟᴇᴀsᴇ wʀɪᴛᴇ ᴛʜᴇ ᴜɪᴅ ᴄᴏʀʀᴇᴄᴛʟʏ ɴᴇxᴛ ᴛᴏ ᴛʜᴇ ᴄᴏᴍᴍᴀɴᴅ.\nᴇxᴀᴍᴘʟᴇ:\n`/outfit 4485827054`",
-        parse_mode="Markdown",
-    )
-    return
-
-  wait_msg = bot.reply_to(
-      message, "⏳ ɪᴍᴀɢᴇ ʟᴏᴀᴅɪɴɢ...", parse_mode="Markdown"
-  )
-
-  try:
-    r = requests.get(
-        "http://de26.spaceify.eu:26080/outfit", params={"uid": uid}, timeout=45
-    )
-
-    if r.status_code == 200:
-      open("outfit.png", "wb").write(r.content)
-      try:
-        bot.send_photo(
-            message.chat.id,
-            open("outfit.png", "rb"),
-            caption=(
-                f"👕 **ᴘʟᴀʏᴇʀ ᴏᴜᴛғɪᴛ ɪɴғᴏ:**\n━━━━━━━━━━━━━━━━\n• **ᴜɪᴅ:**"
-                f" `{uid}`\n━━━━━━━━━━━━━━━━"
-            ),
-            parse_mode="Markdown",
-            reply_to_message_id=message.message_id,
-        )
-        bot.delete_message(message.chat.id, wait_msg.message_id)
-      except Exception:
-        bot.edit_message_text(
-            "✓ ᴛʜᴇ ᴏᴜᴛғɪᴛ ɪᴍᴀɢᴇ wᴀs sᴀᴠᴇᴅ sᴜᴄᴄᴇssғᴜʟʟʏ.",
-            message.chat.id,
-            wait_msg.message_id,
-        )
-    else:
-      bot.edit_message_text(
-          f"sᴏʀʀʏ, ᴀɴ ᴇʀʀᴏʀ ᴏᴄᴄᴜʀʀᴇᴅ wɪᴛʜ sᴛᴀᴛᴜs ᴄᴏᴅᴇ: {r.status_code}",
-          message.chat.id,
-          wait_msg.message_id,
-      )
-
-  except requests.exceptions.Timeout:
-    bot.edit_message_text(
-        "⏱️ ᴛɪᴍᴇᴏᴜᴛ, ᴘʟᴇᴀsᴇ ᴛʀʏ ᴀɢᴀɪɴ ʟᴀᴛᴇʀ.",
-        message.chat.id,
-        wait_msg.message_id,
-    )
-  except requests.exceptions.RequestException as e:
-    bot.edit_message_text(
-        f"ᴀɴ ᴇʀʀᴏʀ ᴏᴄᴄᴜʀʀᴇᴅ wʜɪʟᴇ ᴄᴏɴɴᴇᴄᴛɪɴɢ ᴛᴏ ᴛʜᴇ sᴇʀᴠᴇʀ:\n{e}",
-        message.chat.id,
-        wait_msg.message_id,
-    )
-
-
-# تشغيل البوت
 if __name__ == "__main__":
-  print("جاري تشغيل بوت التليجرام...")
-
-  bot.remove_webhook()
-
-  # فحص الـ Check الذي طلبته سابقاً
-  try:
-    uid = 4485827054
-    check_r = requests.get(
-        "http://de26.spaceify.eu:26080/check", params={"uid": uid}, timeout=20
-    )
-    print("Check Response:", check_r.json())
-  except Exception as e:
-    print("Check failed:", e)
-
-  print("البوت قيد التشغيل الآن...")
-  bot.infinity_polling()
+    app.run(host="127.0.0.1", port=5000, debug=False)
