@@ -1,59 +1,7 @@
 from flask import Flask, request, jsonify, render_template_string
 import requests
-import json
-import os
 
 app = Flask(__name__)
-
-# تحميل ملف itemData.json إن وجد
-ITEM_DATA_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "itemData.json")
-ITEM_DATA = {}
-
-def load_item_data():
-    global ITEM_DATA
-    if os.path.exists(ITEM_DATA_PATH):
-        try:
-            with open(ITEM_DATA_PATH, "r", encoding="utf-8") as f:
-                ITEM_DATA = json.load(f)
-        except Exception:
-            ITEM_DATA = {}
-
-load_item_data()
-
-def resolve_item_from_json(item_id):
-    """جلب اسم أو بيانات العنصر من itemData.json حسب معرف العنصر"""
-    if item_id is None or item_id == "":
-        return "N/A"
-    key = str(item_id).strip()
-    if not ITEM_DATA:
-        return key
-
-    # إذا كان itemData قاموساً مباشراً { "id": "name" أو { ... } }
-    if isinstance(ITEM_DATA, dict):
-        if key in ITEM_DATA:
-            val = ITEM_DATA[key]
-            if isinstance(val, dict):
-                return val.get("name") or val.get("Name") or val.get("title") or str(val)
-            return str(val)
-        # إذا كان بداخل مفتاح مثل "items" أو "data"
-        for container_key in ("items", "data", "list"):
-            if isinstance(ITEM_DATA.get(container_key), dict) and key in ITEM_DATA[container_key]:
-                val = ITEM_DATA[container_key][key]
-                if isinstance(val, dict):
-                    return val.get("name") or val.get("Name") or val.get("title") or str(val)
-                return str(val)
-            if isinstance(ITEM_DATA.get(container_key), list):
-                for entry in ITEM_DATA[container_key]:
-                    if isinstance(entry, dict) and str(entry.get("id") or entry.get("itemId") or entry.get("Id")) == key:
-                        return entry.get("name") or entry.get("Name") or entry.get("title") or key
-
-    # إذا كان itemData قائمة من الكائنات [{ "id": ..., "name": ... }]
-    if isinstance(ITEM_DATA, list):
-        for entry in ITEM_DATA:
-            if isinstance(entry, dict) and str(entry.get("id") or entry.get("itemId") or entry.get("Id")) == key:
-                return entry.get("name") or entry.get("Name") or entry.get("title") or key
-
-    return key
 
 HTML_TEMPLATE = """
 <!DOCTYPE html>
@@ -92,11 +40,16 @@ HTML_TEMPLATE = """
             object-fit: cover;
             border: 1px solid #2a2f3a;
         }
-        .header-title-img {
+        .header-text {
+            display: flex;
+            flex-direction: column;
+        }
+        .header-brand-img {
             height: 26px;
             width: auto;
+            max-width: 170px;
             object-fit: contain;
-            display: block;
+            align-self: flex-start;
         }
         .header-text p {
             font-size: 10px;
@@ -210,6 +163,12 @@ HTML_TEMPLATE = """
             stroke: #262c38;
             margin-bottom: 16px;
         }
+        .loading-img {
+            width: 44px;
+            height: 44px;
+            object-fit: contain;
+            margin-bottom: 16px;
+        }
         .empty-card h2 {
             font-size: 16px;
             font-weight: 700;
@@ -232,6 +191,9 @@ HTML_TEMPLATE = """
             display: none;
         }
         .section-title {
+            display: flex;
+            align-items: center;
+            gap: 8px;
             font-size: 11px;
             font-weight: 800;
             color: #00ff66;
@@ -242,18 +204,16 @@ HTML_TEMPLATE = """
             text-transform: uppercase;
             border-bottom: 1px solid #1b1f29;
             padding-bottom: 6px;
-            display: flex;
-            align-items: center;
-            gap: 7px;
         }
         .section-title:first-child {
             margin-top: 0;
         }
-        .section-badge-img {
+        .section-icon {
             width: 18px;
             height: 18px;
             border-radius: 4px;
             object-fit: cover;
+            flex-shrink: 0;
         }
         .info-grid {
             display: grid;
@@ -270,11 +230,44 @@ HTML_TEMPLATE = """
             grid-column: span 2;
         }
         .info-label {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 6px;
             font-size: 10px;
             color: #7d879c;
             text-transform: uppercase;
             font-weight: 700;
             margin-bottom: 4px;
+        }
+        .copy-btn {
+            background: transparent;
+            border: none;
+            padding: 0;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            opacity: 0.8;
+            transition: opacity 0.2s, transform 0.15s;
+        }
+        .copy-btn:hover {
+            opacity: 1;
+            transform: scale(1.08);
+        }
+        .copy-btn:active {
+            transform: scale(0.95);
+        }
+        .copy-btn img {
+            width: 14px;
+            height: 14px;
+            object-fit: contain;
+        }
+        .copied-badge {
+            font-size: 9px;
+            color: #00ff66;
+            font-weight: 700;
+            margin-left: 4px;
         }
         .info-value {
             font-size: 13px;
@@ -292,7 +285,7 @@ HTML_TEMPLATE = """
     <div class="header">
         <img src="https://i.ibb.co/zjqt3tV/images.jpg" alt="Logo" class="logo-img">
         <div class="header-text">
-            <img src="https://freefireinfo.in/wp-content/uploads/2025/03/ff-orginal-logo-9.png" alt="INFO FF" class="header-title-img">
+            <img src="https://freefireinfo.in/wp-content/uploads/2025/03/ff-orginal-logo-9.png" alt="INFO FF" class="header-brand-img">
             <p>PLAYER DATABASE</p>
         </div>
     </div>
@@ -329,12 +322,20 @@ HTML_TEMPLATE = """
 
         <div class="result-card" id="resultCard">
             <div class="section-title">
-                <img src="https://i.ibb.co/9HTbmTL7/25cc5da9-bbcf-42b8-869e-9302593f6070.png" alt="" class="section-badge-img">
+                <img src="https://i.ibb.co/9HTbmTL7/25cc5da9-bbcf-42b8-869e-9302593f6070.png" alt="Player Icon" class="section-icon">
                 <span>Player Information</span>
             </div>
             <div class="info-grid">
                 <div class="info-item">
-                    <div class="info-label">Account ID</div>
+                    <div class="info-label">
+                        <span>Account ID</span>
+                        <span style="display:flex;align-items:center;">
+                            <span class="copied-badge" id="copiedBadge"></span>
+                            <button type="button" class="copy-btn" onclick="copyAccountId()" title="Copy Account ID" aria-label="Copy Account ID">
+                                <img src="https://images.icon-icons.com/1875/PNG/96/copy_120015.png" alt="Copy">
+                            </button>
+                        </span>
+                    </div>
                     <div class="info-value" id="val_accountId">-</div>
                 </div>
                 <div class="info-item">
@@ -365,14 +366,6 @@ HTML_TEMPLATE = """
                     <div class="info-label">Release Version</div>
                     <div class="info-value" id="val_releaseVersion">-</div>
                 </div>
-                <div class="info-item">
-                    <div class="info-label">Banner</div>
-                    <div class="info-value" id="val_banner">-</div>
-                </div>
-                <div class="info-item">
-                    <div class="info-label">Outfit</div>
-                    <div class="info-value" id="val_outfit">-</div>
-                </div>
                 <div class="info-item full-width">
                     <div class="info-label">Signature</div>
                     <div class="info-value" id="val_signature">-</div>
@@ -380,7 +373,7 @@ HTML_TEMPLATE = """
             </div>
 
             <div class="section-title">
-                <img src="https://i.ibb.co/9mb5Cxyf/IMG-20261129-083706.png" alt="" class="section-badge-img">
+                <img src="https://i.ibb.co/9mb5Cxyf/IMG-20261129-083706.png" alt="Guild Icon" class="section-icon">
                 <span>Guild / Clan Information</span>
             </div>
             <div class="info-grid">
@@ -413,11 +406,58 @@ HTML_TEMPLATE = """
     </div>
 
     <script>
+        const defaultEmptyCardHtml = document.getElementById('emptyState').innerHTML;
+
         document.getElementById("uidInput").addEventListener("keypress", function(event) {
             if (event.key === "Enter") {
                 searchPlayer();
             }
         });
+
+        function copyAccountId() {
+            const valEl = document.getElementById('val_accountId');
+            const badge = document.getElementById('copiedBadge');
+            if (!valEl) return;
+
+            const textToCopy = valEl.textContent.trim();
+            if (!textToCopy || textToCopy === '-' || textToCopy === 'N/A') return;
+
+            const showCopied = () => {
+                if (badge) {
+                    badge.textContent = 'Copied';
+                    setTimeout(() => {
+                        badge.textContent = '';
+                    }, 1500);
+                }
+            };
+
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+                navigator.clipboard.writeText(textToCopy).then(showCopied).catch(() => {
+                    fallbackCopy(textToCopy, showCopied);
+                });
+            } else {
+                fallbackCopy(textToCopy, showCopied);
+            }
+        }
+
+        function fallbackCopy(text, callback) {
+            const textarea = document.createElement('textarea');
+            textarea.value = text;
+            textarea.style.position = 'fixed';
+            textarea.style.opacity = '0';
+            document.body.appendChild(textarea);
+            textarea.select();
+            try {
+                document.execCommand('copy');
+                if (callback) callback();
+            } catch (e) {}
+            document.body.removeChild(textarea);
+        }
+
+        function restoreEmptyCard() {
+            const emptyState = document.getElementById('emptyState');
+            emptyState.innerHTML = defaultEmptyCardHtml;
+        }
 
         async function searchPlayer() {
             const uid = document.getElementById('uidInput').value.trim();
@@ -425,15 +465,15 @@ HTML_TEMPLATE = """
 
             const emptyState = document.getElementById('emptyState');
             const resultCard = document.getElementById('resultCard');
-            const stateTitle = document.getElementById('stateTitle');
-            const stateDesc = document.getElementById('stateDesc');
             const foundCount = document.getElementById('foundCount');
 
             resultCard.style.display = 'none';
             emptyState.style.display = 'flex';
-            stateTitle.textContent = 'Searching...';
-            stateTitle.classList.remove('error-text');
-            stateDesc.textContent = 'Fetching player details from database...';
+            emptyState.innerHTML = `
+                <img src="https://images.icon-icons.com/390/PNG/96/clockwise-rotation_38553.png" alt="Loading" class="loading-img">
+                <h2 id="stateTitle"></h2>
+                <p id="stateDesc">Fetching player details from database...</p>
+            `;
             foundCount.textContent = '0';
 
             try {
@@ -441,6 +481,9 @@ HTML_TEMPLATE = """
                 const data = await response.json();
 
                 if (!response.ok || data.error) {
+                    restoreEmptyCard();
+                    const stateTitle = document.getElementById('stateTitle');
+                    const stateDesc = document.getElementById('stateDesc');
                     stateTitle.textContent = 'Player Not Found';
                     stateTitle.classList.add('error-text');
                     stateDesc.textContent = data.error || 'Could not retrieve data for this UID.';
@@ -450,8 +493,7 @@ HTML_TEMPLATE = """
                 const fields = [
                     'accountId', 'nickname', 'region', 'level', 'exp',
                     'liked', 'language', 'signature', 'clanId', 'clanName',
-                    'captainId', 'clanLevel', 'capacity', 'memberNum', 'releaseVersion',
-                    'banner', 'outfit'
+                    'captainId', 'clanLevel', 'capacity', 'memberNum', 'releaseVersion'
                 ];
 
                 fields.forEach(field => {
@@ -466,6 +508,9 @@ HTML_TEMPLATE = """
                 foundCount.textContent = '1';
 
             } catch (err) {
+                restoreEmptyCard();
+                const stateTitle = document.getElementById('stateTitle');
+                const stateDesc = document.getElementById('stateDesc');
                 stateTitle.textContent = 'Connection Error';
                 stateTitle.classList.add('error-text');
                 stateDesc.textContent = 'Failed to connect to the server.';
@@ -491,13 +536,6 @@ def find_value(obj, target_key):
             res = find_value(item, target_key)
             if res is not None:
                 return res
-    return None
-
-def find_first_value(obj, candidate_keys):
-    for key in candidate_keys:
-        val = find_value(obj, key)
-        if val is not None and val != "":
-            return val
     return None
 
 @app.route('/')
@@ -527,17 +565,6 @@ def get_player():
         extracted = {}
         for key in keys:
             extracted[key] = find_value(raw_data, key)
-
-        banner_id = find_first_value(raw_data, ['bannerId', 'banner', 'titleId', 'pinId'])
-        outfit_raw = find_first_value(raw_data, ['clothes', 'outfit', 'equipedSkills', 'avatarId', 'dress'])
-
-        if isinstance(outfit_raw, list):
-            resolved_outfit = [resolve_item_from_json(item_id) for item_id in outfit_raw]
-            extracted['outfit'] = ", ".join(resolved_outfit) if resolved_outfit else None
-        else:
-            extracted['outfit'] = resolve_item_from_json(outfit_raw) if outfit_raw is not None else None
-
-        extracted['banner'] = resolve_item_from_json(banner_id) if banner_id is not None else None
             
         if not extracted.get('accountId') and not extracted.get('nickname'):
             return jsonify({'error': 'Account not found'}), 404
