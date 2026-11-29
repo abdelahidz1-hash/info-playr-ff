@@ -278,6 +278,56 @@ HTML_TEMPLATE = """
         .error-text {
             color: #ff4d4d;
         }
+
+        /* Equipped Skills & Weapon Skins Section */
+        .sub-label {
+            font-size: 10px;
+            font-weight: 700;
+            color: #8a94a6;
+            text-transform: uppercase;
+            letter-spacing: 0.8px;
+            margin-top: 10px;
+            margin-bottom: 8px;
+        }
+        .items-list-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
+            gap: 10px;
+            margin-bottom: 8px;
+        }
+        .id-icon-card {
+            background-color: #090b0f;
+            border: 1px solid #161a22;
+            border-radius: 10px;
+            padding: 10px 8px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 6px;
+            text-align: center;
+        }
+        .id-icon-card img {
+            width: 44px;
+            height: 44px;
+            object-fit: contain;
+            border-radius: 6px;
+        }
+        .id-icon-code {
+            font-size: 11px;
+            font-weight: 700;
+            color: #ffffff;
+            word-break: break-all;
+        }
+        .empty-ids-note {
+            background-color: #090b0f;
+            border: 1px solid #161a22;
+            border-radius: 10px;
+            padding: 10px 12px;
+            font-size: 12px;
+            color: #7d879c;
+            margin-bottom: 8px;
+        }
     </style>
 </head>
 <body>
@@ -299,7 +349,7 @@ HTML_TEMPLATE = """
                         <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
                     </svg>
                 </span>
-                <input type="number" id="uidInput" placeholder="Enter Player UID...">
+                <input type="text" inputmode="numeric" id="uidInput" placeholder="Enter Player UID...">
             </div>
             <button class="search-btn" onclick="searchPlayer()" aria-label="Search">
                 <img src="https://images.icon-icons.com/5232/PNG/96/294060_paper-plane-icon.png" alt="Search">
@@ -402,13 +452,46 @@ HTML_TEMPLATE = """
                     <div class="info-value" id="val_memberNum">-</div>
                 </div>
             </div>
+
+            <div class="section-title">
+                <span>Equipped Skills & Weapon Skins</span>
+            </div>
+            <div class="sub-label">equipedSkills</div>
+            <div id="list_equipedSkills" class="items-list-grid"></div>
+
+            <div class="sub-label">weaponSkinShows</div>
+            <div id="list_weaponSkinShows" class="items-list-grid"></div>
         </div>
     </div>
 
     <script>
         const defaultEmptyCardHtml = document.getElementById('emptyState').innerHTML;
 
-        document.getElementById("uidInput").addEventListener("keypress", function(event) {
+        const fancyDigitsMap = {
+            '0': '⓿', '1': '❶', '2': '❷', '3': '❸', '4': '❹',
+            '5': '❺', '6': '❻', '7': '❼', '8': '❽', '9': '❾'
+        };
+        const normalDigitsMap = {
+            '⓿': '0', '❶': '1', '❷': '2', '❸': '3', '❹': '4',
+            '❺': '5', '❻': '6', '❼': '7', '❽': '8', '❾': '9'
+        };
+
+        function toFancyDigits(str) {
+            return str.replace(/[0-9]/g, ch => fancyDigitsMap[ch] || ch);
+        }
+
+        function toNormalDigits(str) {
+            return str.replace(/[⓿❶❷❸❹❺❻❼❽❾]/g, ch => normalDigitsMap[ch] || ch).replace(/[^0-9]/g, '');
+        }
+
+        const uidInputEl = document.getElementById("uidInput");
+
+        uidInputEl.addEventListener("input", function() {
+            const normalVal = toNormalDigits(this.value);
+            this.value = toFancyDigits(normalVal);
+        });
+
+        uidInputEl.addEventListener("keypress", function(event) {
             if (event.key === "Enter") {
                 searchPlayer();
             }
@@ -459,8 +542,53 @@ HTML_TEMPLATE = """
             emptyState.innerHTML = defaultEmptyCardHtml;
         }
 
+        function extractIdList(rawValue) {
+            if (!rawValue) return [];
+            if (Array.isArray(rawValue)) {
+                return rawValue
+                    .map(item => {
+                        if (typeof item === 'object' && item !== null) {
+                            return item.id ?? item.skillId ?? item.skinId ?? Object.values(item)[0];
+                        }
+                        return item;
+                    })
+                    .filter(v => v !== undefined && v !== null && String(v).trim() !== '');
+            }
+            if (typeof rawValue === 'object') {
+                return Object.values(rawValue)
+                    .filter(v => v !== undefined && v !== null && String(v).trim() !== '');
+            }
+            if (typeof rawValue === 'string') {
+                return rawValue.split(',').map(s => s.trim()).filter(Boolean);
+            }
+            return [rawValue];
+        }
+
+        function renderIdIcons(containerId, rawValue) {
+            const container = document.getElementById(containerId);
+            if (!container) return;
+
+            const ids = extractIdList(rawValue);
+            if (ids.length === 0) {
+                container.style.display = 'block';
+                container.innerHTML = `<div class="empty-ids-note">N/A</div>`;
+                return;
+            }
+
+            container.style.display = 'grid';
+            container.innerHTML = ids.map(id => {
+                const cleanId = String(id).trim();
+                const imgUrl = `https://cdn.jsdelivr.net/gh/ShahGCreator/icon@main/PNG/${encodeURIComponent(cleanId)}.png`;
+                return `
+                    <div class="id-icon-card">
+                        <img src="${imgUrl}" alt="${cleanId}" onerror="this.style.display='none'">
+                    </div>
+                `;
+            }).join('');
+        }
+
         async function searchPlayer() {
-            const uid = document.getElementById('uidInput').value.trim();
+            const uid = toNormalDigits(document.getElementById('uidInput').value.trim());
             if (!uid) return;
 
             const emptyState = document.getElementById('emptyState');
@@ -502,6 +630,9 @@ HTML_TEMPLATE = """
                         el.textContent = (data[field] !== undefined && data[field] !== null && data[field] !== '') ? data[field] : 'N/A';
                     }
                 });
+
+                renderIdIcons('list_equipedSkills', data.equipedSkills);
+                renderIdIcons('list_weaponSkinShows', data.weaponSkinShows);
 
                 emptyState.style.display = 'none';
                 resultCard.style.display = 'block';
@@ -559,7 +690,8 @@ def get_player():
         keys = [
             'accountId', 'nickname', 'region', 'level', 'exp',
             'liked', 'language', 'signature', 'clanId', 'clanName',
-            'captainId', 'clanLevel', 'capacity', 'memberNum', 'releaseVersion'
+            'captainId', 'clanLevel', 'capacity', 'memberNum', 'releaseVersion',
+            'equipedSkills', 'weaponSkinShows'
         ]
         
         extracted = {}
