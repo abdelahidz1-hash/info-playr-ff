@@ -291,7 +291,7 @@ HTML_TEMPLATE = """
         }
         .items-list-grid {
             display: grid;
-            grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
+            grid-template-columns: repeat(auto-fill, minmax(76px, 1fr));
             gap: 10px;
             margin-bottom: 8px;
         }
@@ -304,20 +304,40 @@ HTML_TEMPLATE = """
             flex-direction: column;
             align-items: center;
             justify-content: center;
-            gap: 6px;
             text-align: center;
         }
         .id-icon-card img {
-            width: 44px;
-            height: 44px;
+            width: 48px;
+            height: 48px;
             object-fit: contain;
             border-radius: 6px;
         }
-        .id-icon-code {
-            font-size: 11px;
-            font-weight: 700;
-            color: #ffffff;
-            word-break: break-all;
+        .banner-avatar-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 10px;
+            margin-bottom: 8px;
+        }
+        .banner-avatar-card {
+            background-color: #090b0f;
+            border: 1px solid #161a22;
+            border-radius: 10px;
+            padding: 10px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+            text-align: center;
+        }
+        .banner-avatar-card .sub-label {
+            margin: 0;
+        }
+        .banner-avatar-card img {
+            max-width: 100%;
+            height: 64px;
+            object-fit: contain;
+            border-radius: 6px;
         }
         .empty-ids-note {
             background-color: #090b0f;
@@ -454,6 +474,20 @@ HTML_TEMPLATE = """
             </div>
 
             <div class="section-title">
+                <span>Banner and Avatar</span>
+            </div>
+            <div class="banner-avatar-grid">
+                <div class="banner-avatar-card" id="box_bannerId">
+                    <div class="sub-label">Banner</div>
+                    <div id="content_bannerId"></div>
+                </div>
+                <div class="banner-avatar-card" id="box_avatarId">
+                    <div class="sub-label">Avatar</div>
+                    <div id="content_avatarId"></div>
+                </div>
+            </div>
+
+            <div class="section-title">
                 <span>Equipped Skills & Weapon Skins</span>
             </div>
             <div class="sub-label">equipedSkills</div>
@@ -564,6 +598,21 @@ HTML_TEMPLATE = """
             return [rawValue];
         }
 
+        function renderSingleIcon(containerId, rawValue, altLabel) {
+            const container = document.getElementById(containerId);
+            if (!container) return;
+
+            const ids = extractIdList(rawValue);
+            if (ids.length === 0) {
+                container.innerHTML = `<div class="empty-ids-note">N/A</div>`;
+                return;
+            }
+
+            const cleanId = String(ids[0]).trim();
+            const imgUrl = `https://cdn.jsdelivr.net/gh/ShahGCreator/icon@main/PNG/${encodeURIComponent(cleanId)}.png`;
+            container.innerHTML = `<img src="${imgUrl}" alt="${altLabel}" onerror="this.style.display='none'">`;
+        }
+
         function renderIdIcons(containerId, rawValue) {
             const container = document.getElementById(containerId);
             if (!container) return;
@@ -581,7 +630,7 @@ HTML_TEMPLATE = """
                 const imgUrl = `https://cdn.jsdelivr.net/gh/ShahGCreator/icon@main/PNG/${encodeURIComponent(cleanId)}.png`;
                 return `
                     <div class="id-icon-card">
-                        <img src="${imgUrl}" alt="${cleanId}" onerror="this.style.display='none'">
+                        <img src="${imgUrl}" alt="" onerror="this.style.display='none'">
                     </div>
                 `;
             }).join('');
@@ -631,6 +680,8 @@ HTML_TEMPLATE = """
                     }
                 });
 
+                renderSingleIcon('content_bannerId', data.bannerId, 'Banner');
+                renderSingleIcon('content_avatarId', data.avatarId, 'Avatar');
                 renderIdIcons('list_equipedSkills', data.equipedSkills);
                 renderIdIcons('list_weaponSkinShows', data.weaponSkinShows);
 
@@ -691,7 +742,7 @@ def get_player():
             'accountId', 'nickname', 'region', 'level', 'exp',
             'liked', 'language', 'signature', 'clanId', 'clanName',
             'captainId', 'clanLevel', 'capacity', 'memberNum', 'releaseVersion',
-            'equipedSkills', 'weaponSkinShows'
+            'bannerId', 'avatarId', 'equipedSkills', 'weaponSkinShows'
         ]
         
         extracted = {}
