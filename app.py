@@ -1,4 +1,4 @@
-from flask import Flask, request, jsonify, render_template_string
+From flask import Flask, request, jsonify, render_template_string
 import requests
 
 app = Flask(__name__)
@@ -32,13 +32,6 @@ HTML_TEMPLATE = """
             align-items: center;
             gap: 14px;
             border-bottom: 1px solid #1a1e26;
-        }
-        .logo-img {
-            width: 46px;
-            height: 46px;
-            border-radius: 10px;
-            object-fit: cover;
-            border: 1px solid #2a2f3a;
         }
         .header-text {
             display: flex;
@@ -152,7 +145,7 @@ HTML_TEMPLATE = """
             border-radius: 16px;
             padding: 50px 24px;
             text-align: center;
-            display: flex;
+            display: none;
             flex-direction: column;
             align-items: center;
             justify-content: center;
@@ -274,6 +267,15 @@ HTML_TEMPLATE = """
             color: #ffffff;
             font-weight: 600;
             word-break: break-word;
+            display: flex;
+            align-items: center;
+            gap: 5px;
+        }
+        .nickname-badge {
+            width: 16px;
+            height: 16px;
+            object-fit: contain;
+            flex-shrink: 0;
         }
         .error-text {
             color: #ff4d4d;
@@ -352,7 +354,6 @@ HTML_TEMPLATE = """
 <body>
 
     <div class="header">
-        <img src="https://i.ibb.co/zjqt3tV/images.jpg" alt="Logo" class="logo-img">
         <div class="header-text">
             <img src="https://freefireinfo.in/wp-content/uploads/2025/03/ff-orginal-logo-9.png" alt="INFO FF" class="header-brand-img">
             <p>PLAYER DATABASE</p>
@@ -368,7 +369,7 @@ HTML_TEMPLATE = """
                         <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
                     </svg>
                 </span>
-                <input type="text" inputmode="numeric" id="uidInput" placeholder="Enter Player UID...">
+                <input type="text" inputmode="numeric" id="uidInput" placeholder="ID PLAYER FF">
             </div>
             <button class="search-btn" onclick="searchPlayer()" aria-label="Search">
                 <img src="https://images.icon-icons.com/5232/PNG/96/294060_paper-plane-icon.png" alt="Search">
@@ -385,8 +386,8 @@ HTML_TEMPLATE = """
                 <circle cx="11" cy="11" r="8"></circle>
                 <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
             </svg>
-            <h2 id="stateTitle">Enter Player UID</h2>
-            <p id="stateDesc">Type a Free Fire UID above and press SEARCH to fetch player details.</p>
+            <h2 id="stateTitle"></h2>
+            <p id="stateDesc"></p>
         </div>
 
         <div class="result-card" id="resultCard">
@@ -674,7 +675,12 @@ HTML_TEMPLATE = """
                 fields.forEach(field => {
                     const el = document.getElementById(`val_${field}`);
                     if (el) {
-                        el.textContent = (data[field] !== undefined && data[field] !== null && data[field] !== '') ? data[field] : 'N/A';
+                        const valText = (data[field] !== undefined && data[field] !== null && data[field] !== '') ? data[field] : 'N/A';
+                        if (field === 'nickname' && valText !== 'N/A') {
+                            el.innerHTML = `<img src="https://cdn.jsdelivr.net/gh/0xme/ff-resources@main/pngs/300x300/UI_Icon_Evopass.png" alt="Evo Pass" class="nickname-badge"><span>${valText}</span>`;
+                        } else {
+                            el.textContent = valText;
+                        }
                     }
                 });
 
