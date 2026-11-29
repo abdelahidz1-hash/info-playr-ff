@@ -291,7 +291,7 @@ HTML_TEMPLATE = """
         }
         .items-list-grid {
             display: grid;
-            grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
+            grid-template-columns: repeat(auto-fill, minmax(76px, 1fr));
             gap: 10px;
             margin-bottom: 8px;
         }
@@ -304,19 +304,11 @@ HTML_TEMPLATE = """
             flex-direction: column;
             align-items: center;
             justify-content: center;
-            gap: 6px;
             text-align: center;
         }
         .id-icon-card img {
-            width: 44px;
-            height: 44px;
-            object-fit: contain;
-            border-radius: 6px;
-        }
-        .id-icon-card.banner-card img {
-            width: 100%;
-            max-width: 140px;
-            height: 54px;
+            width: 48px;
+            height: 48px;
             object-fit: contain;
             border-radius: 6px;
         }
@@ -328,6 +320,32 @@ HTML_TEMPLATE = """
             font-size: 12px;
             color: #7d879c;
             margin-bottom: 8px;
+        }
+
+        /* Banner and Avatar Section */
+        .media-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 10px;
+            margin-bottom: 8px;
+        }
+        .media-card {
+            background-color: #090b0f;
+            border: 1px solid #161a22;
+            border-radius: 10px;
+            padding: 12px 10px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+            text-align: center;
+        }
+        .media-card img {
+            max-width: 100%;
+            height: 64px;
+            object-fit: contain;
+            border-radius: 8px;
         }
     </style>
 </head>
@@ -457,11 +475,16 @@ HTML_TEMPLATE = """
             <div class="section-title">
                 <span>Banner and Avatar</span>
             </div>
-            <div class="sub-label">bannerId</div>
-            <div id="list_bannerId" class="items-list-grid"></div>
-
-            <div class="sub-label">avatarId & headPic</div>
-            <div id="list_avatarHeadPic" class="items-list-grid"></div>
+            <div class="media-grid">
+                <div class="media-card">
+                    <div class="info-label"><span>Banner</span></div>
+                    <div id="media_bannerId"></div>
+                </div>
+                <div class="media-card">
+                    <div class="info-label"><span>Avatar</span></div>
+                    <div id="media_headPic"></div>
+                </div>
+            </div>
 
             <div class="section-title">
                 <span>Equipped Skills & Weapon Skins</span>
@@ -574,7 +597,7 @@ HTML_TEMPLATE = """
             return [rawValue];
         }
 
-        function renderIdIcons(containerId, rawValue, isBanner = false) {
+        function renderIdIcons(containerId, rawValue) {
             const container = document.getElementById(containerId);
             if (!container) return;
 
@@ -590,11 +613,25 @@ HTML_TEMPLATE = """
                 const cleanId = String(id).trim();
                 const imgUrl = `https://cdn.jsdelivr.net/gh/ShahGCreator/icon@main/PNG/${encodeURIComponent(cleanId)}.png`;
                 return `
-                    <div class="id-icon-card ${isBanner ? 'banner-card' : ''}">
-                        <img src="${imgUrl}" alt="" onerror="this.style.display='none'">
+                    <div class="id-icon-card">
+                        <img src="${imgUrl}" alt="${cleanId}" onerror="this.style.display='none'">
                     </div>
                 `;
             }).join('');
+        }
+
+        function renderSingleMediaIcon(containerId, rawValue) {
+            const container = document.getElementById(containerId);
+            if (!container) return;
+
+            if (rawValue === undefined || rawValue === null || String(rawValue).trim() === '') {
+                container.innerHTML = `<span class="info-value" style="color:#7d879c;">N/A</span>`;
+                return;
+            }
+
+            const cleanId = String(rawValue).trim();
+            const imgUrl = `https://cdn.jsdelivr.net/gh/ShahGCreator/icon@main/PNG/${encodeURIComponent(cleanId)}.png`;
+            container.innerHTML = `<img src="${imgUrl}" alt="${cleanId}" onerror="this.style.display='none'">`;
         }
 
         async function searchPlayer() {
@@ -641,15 +678,11 @@ HTML_TEMPLATE = """
                     }
                 });
 
-                renderIdIcons('list_bannerId', data.bannerId, true);
-                const avatarAndHeadPic = [
-                    ...extractIdList(data.avatarId),
-                    ...extractIdList(data.headPic)
-                ];
-                renderIdIcons('list_avatarHeadPic', avatarAndHeadPic, false);
+                renderSingleMediaIcon('media_bannerId', data.bannerId);
+                renderSingleMediaIcon('media_headPic', data.headPic);
 
-                renderIdIcons('list_equipedSkills', data.equipedSkills, false);
-                renderIdIcons('list_weaponSkinShows', data.weaponSkinShows, false);
+                renderIdIcons('list_equipedSkills', data.equipedSkills);
+                renderIdIcons('list_weaponSkinShows', data.weaponSkinShows);
 
                 emptyState.style.display = 'none';
                 resultCard.style.display = 'block';
@@ -708,7 +741,7 @@ def get_player():
             'accountId', 'nickname', 'region', 'level', 'exp',
             'liked', 'language', 'signature', 'clanId', 'clanName',
             'captainId', 'clanLevel', 'capacity', 'memberNum', 'releaseVersion',
-            'bannerId', 'avatarId', 'headPic',
+            'bannerId', 'headPic',
             'equipedSkills', 'weaponSkinShows'
         ]
         
