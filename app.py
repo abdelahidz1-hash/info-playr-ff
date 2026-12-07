@@ -1,48 +1,8 @@
 from flask import Flask, request, jsonify, render_template_string
 import requests
-import os
-import threading
+import time
 
 app = Flask(__name__)
-
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-GIFT_FILE_PATH = os.path.join(BASE_DIR, "gift.txt")
-USED_GIFT_FILE_PATH = os.path.join(BASE_DIR, "used_gifts.txt")
-BONUS_ATTEMPTS_PER_CODE = 10
-gift_lock = threading.Lock()
-
-
-def ensure_gift_files():
-    if not os.path.exists(GIFT_FILE_PATH):
-        with open(GIFT_FILE_PATH, "w", encoding="utf-8") as f:
-            f.write("# ضع كل كود هدية في سطر مستقل\n")
-    if not os.path.exists(USED_GIFT_FILE_PATH):
-        with open(USED_GIFT_FILE_PATH, "w", encoding="utf-8") as f:
-            f.write("")
-
-
-def load_codes(filepath):
-    ensure_gift_files()
-    codes = set()
-    with open(filepath, "r", encoding="utf-8") as f:
-        for line in f:
-            cleaned = line.strip()
-            if not cleaned or cleaned.startswith("#"):
-                continue
-            codes.add(cleaned.upper())
-    return codes
-
-
-def save_remaining_codes(codes_set):
-    with open(GIFT_FILE_PATH, "w", encoding="utf-8") as f:
-        for code in sorted(codes_set):
-            f.write(f"{code}\n")
-
-
-def mark_code_as_used(code_upper):
-    with open(USED_GIFT_FILE_PATH, "a", encoding="utf-8") as f:
-        f.write(f"{code_upper}\n")
-
 
 HTML_TEMPLATE = """
 <!DOCTYPE html>
@@ -321,6 +281,144 @@ HTML_TEMPLATE = """
             padding: 20px 8px;
         }
 
+        /* Redeem Modal Styles */
+        .redeem-backdrop {
+            display: none;
+            position: fixed;
+            inset: 0;
+            background: rgba(3, 4, 7, 0.72);
+            backdrop-filter: blur(6px);
+            -webkit-backdrop-filter: blur(6px);
+            z-index: 60;
+            align-items: center;
+            justify-content: center;
+            padding: 16px;
+            animation: fadeIn 0.2s ease;
+        }
+        .redeem-backdrop.open {
+            display: flex;
+        }
+        .redeem-modal {
+            width: 100%;
+            max-width: 380px;
+            background: linear-gradient(180deg, #10141d 0%, #090c11 100%);
+            border: 1px solid rgba(0, 255, 102, 0.22);
+            border-radius: 20px;
+            padding: 20px;
+            box-shadow: 0 24px 60px rgba(0, 0, 0, 0.85), 0 0 24px rgba(0, 255, 102, 0.08);
+            animation: popSlideDown 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+        }
+        .redeem-modal-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            margin-bottom: 14px;
+            padding-bottom: 10px;
+            border-bottom: 1px solid var(--border-subtle);
+        }
+        .redeem-modal-title {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+        .redeem-modal-title img {
+            width: 28px;
+            height: 28px;
+            object-fit: contain;
+        }
+        .redeem-close-btn {
+            background: rgba(255, 255, 255, 0.05);
+            border: 1px solid var(--border-subtle);
+            color: var(--text-secondary);
+            width: 28px;
+            height: 28px;
+            border-radius: 8px;
+            cursor: pointer;
+            font-size: 14px;
+            font-weight: 700;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            transition: all 0.2s ease;
+        }
+        .redeem-close-btn:hover {
+            color: #ffffff;
+            border-color: rgba(255, 255, 255, 0.2);
+        }
+        .redeem-desc {
+            font-family: 'Cairo', sans-serif;
+            font-size: 12.5px;
+            color: var(--text-secondary);
+            line-height: 1.6;
+            margin-bottom: 14px;
+            direction: rtl;
+            text-align: right;
+        }
+        .redeem-input {
+            width: 100%;
+            height: 46px;
+            background-color: #0b0e14;
+            border: 1.5px solid #202531;
+            border-radius: 12px;
+            padding: 0 14px;
+            color: #ffffff;
+            font-size: 14px;
+            font-weight: 700;
+            letter-spacing: 1px;
+            outline: none;
+            margin-bottom: 12px;
+            transition: all 0.2s ease;
+        }
+        .redeem-input:focus {
+            border-color: var(--accent);
+            box-shadow: 0 0 0 3px rgba(0, 255, 102, 0.12);
+        }
+        .redeem-submit-btn {
+            width: 100%;
+            height: 46px;
+            background: linear-gradient(135deg, #1b2430 0%, #11161f 100%);
+            border: 1px solid rgba(0, 255, 102, 0.35);
+            border-radius: 12px;
+            color: var(--accent);
+            font-size: 12px;
+            font-weight: 800;
+            letter-spacing: 1.4px;
+            text-transform: uppercase;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            transition: all 0.2s ease;
+        }
+        .redeem-submit-btn img {
+            width: 26px;
+            height: 26px;
+            object-fit: contain;
+        }
+        .redeem-submit-btn:hover:not(:disabled) {
+            background: rgba(0, 255, 102, 0.14);
+            box-shadow: 0 0 18px rgba(0, 255, 102, 0.2);
+        }
+        .redeem-submit-btn:disabled {
+            opacity: 0.6;
+            cursor: not-allowed;
+        }
+        .redeem-status {
+            margin-top: 10px;
+            font-family: 'Cairo', sans-serif;
+            font-size: 12px;
+            font-weight: 600;
+            min-height: 18px;
+            direction: rtl;
+            text-align: center;
+        }
+        .redeem-status.success {
+            color: var(--accent);
+        }
+        .redeem-status.error {
+            color: var(--danger);
+        }
+
         /* Chat Area */
         .chat-container {
             flex: 1;
@@ -473,9 +571,6 @@ HTML_TEMPLATE = """
         }
         .error-text {
             color: var(--danger);
-        }
-        .success-text {
-            color: var(--accent);
         }
 
         /* Result Card Inside Bot Bubble */
@@ -720,12 +815,6 @@ HTML_TEMPLATE = """
             background-color: #10141c;
             box-shadow: 0 0 0 3px rgba(0, 255, 102, 0.1), inset 0 2px 6px rgba(0, 0, 0, 0.35);
         }
-        .input-wrapper.locked-mode {
-            border-color: rgba(255, 77, 79, 0.45);
-        }
-        .input-wrapper.locked-mode:focus-within {
-            border-color: var(--accent);
-        }
         .search-icon {
             color: #6b7280;
             font-size: 16px;
@@ -766,6 +855,15 @@ HTML_TEMPLATE = """
             transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1);
             box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
         }
+        .search-btn.redeem-mode {
+            gap: 8px;
+            border-color: rgba(0, 255, 102, 0.35);
+            color: var(--accent);
+            font-size: 11.5px;
+            font-weight: 800;
+            letter-spacing: 1px;
+            text-transform: uppercase;
+        }
         .search-btn:hover:not(:disabled) {
             background: linear-gradient(135deg, #222a38 0%, #181e29 100%);
             border-color: var(--border-hover);
@@ -780,8 +878,8 @@ HTML_TEMPLATE = """
             cursor: not-allowed;
         }
         .search-btn img {
-            width: 22px;
-            height: 22px;
+            width: 24px;
+            height: 24px;
             object-fit: contain;
         }
 
@@ -844,9 +942,26 @@ HTML_TEMPLATE = """
     <div class="history-popover" id="historyPopover">
         <div class="history-popover-header">
             <span>LISTE 5 ACCOUNT</span>
-            <span class="history-quota-timer" id="historyQuotaTimer">10/10 • 24:00:00</span>
+            <span class="history-quota-timer" id="historyQuotaTimer">3/3 • 24:00:00</span>
         </div>
         <div class="history-list" id="historyList"></div>
+    </div>
+
+    <div class="redeem-backdrop" id="redeemBackdrop" onclick="handleRedeemBackdropClick(event)">
+        <div class="redeem-modal" role="dialog" aria-modal="true" aria-labelledby="redeemModalTitle">
+            <div class="redeem-modal-header">
+                <span class="redeem-modal-title" id="redeemModalTitle">
+                    <img src="https://raw.githubusercontent.com/0xme/ff-resources/refs/heads/main/pngs/300x300/FF_ui_Gift_box02.png" alt="Gift">
+                </span>
+                <button type="button" class="redeem-close-btn" onclick="closeRedeemModal()" aria-label="Close">×</button>
+            </div>
+            <div class="redeem-desc">انتهت محاولاتك الحالية. أدخل كود الهدية للحصول على محاولات إضافية.</div>
+            <input type="text" id="redeemCodeInput" class="redeem-input" placeholder="ENTER CODE" autocomplete="off">
+            <button type="button" id="redeemSubmitBtn" class="redeem-submit-btn" onclick="submitRedeemCode()" aria-label="Submit Code">
+                <img src="https://raw.githubusercontent.com/0xme/ff-resources/refs/heads/main/pngs/300x300/FF_ui_Gift_box02.png" alt="Gift">
+            </button>
+            <div class="redeem-status" id="redeemStatusMsg"></div>
+        </div>
     </div>
 
     <div class="chat-container" id="chatContainer">
@@ -861,7 +976,7 @@ HTML_TEMPLATE = """
 ✨ أبرز المميزات:
 🔍 بحث فوري: استخراج معلومات الحساب عبر الـ ID فقط.
 🔄 تحديثات مستمرة: سيتم إضافة تحسينات ومزايا جديدة للبوت باستمرار.
-🎁 رصيد يومي مجاني: تحصل على 10 محاولات مجانية تتجدد كل 24 ساعة.
+🎁 رصيد يومي مجاني: تحصل على 3 محاولات مجانية لكل جهاز تتجدد كل 24 ساعة.
 
 💡 طريقة الاستخدام: أرسل معرّف الحساب (ID) الخاص بك للبدء.</div>
             </div>
@@ -870,7 +985,7 @@ HTML_TEMPLATE = """
 
     <div class="chat-input-bar">
         <div class="search-box">
-            <div class="input-wrapper" id="inputWrapper">
+            <div class="input-wrapper">
                 <span class="search-icon">
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
                         <circle cx="11" cy="11" r="8"></circle>
@@ -879,8 +994,9 @@ HTML_TEMPLATE = """
                 </span>
                 <input type="text" inputmode="numeric" id="uidInput" placeholder="ID PLAYER FF">
             </div>
-            <button class="search-btn" id="searchBtn" onclick="handleActionSubmit()" aria-label="Search">
+            <button class="search-btn" id="searchBtn" onclick="searchPlayer()" aria-label="Search">
                 <img id="searchBtnIcon" src="https://images.icon-icons.com/5232/PNG/96/294060_paper-plane-icon.png" alt="Search">
+                <span id="searchBtnLabel" style="display:none;"></span>
             </button>
         </div>
     </div>
@@ -921,12 +1037,85 @@ HTML_TEMPLATE = """
 
         const HISTORY_STORAGE_KEY = 'info_ff_recent_accounts_v1';
         const QUOTA_STORAGE_KEY = 'info_ff_daily_quota_v1';
-        const MAX_DAILY_ATTEMPTS = 10;
+        const REDEEMED_CODES_KEY = 'info_ff_redeemed_codes_v1';
+        const DEVICE_ID_STORAGE_KEY = 'info_ff_device_id_v1';
+        const DEFAULT_DAILY_LIMIT = 3;
         const WINDOW_MS = 24 * 60 * 60 * 1000;
+        const FIREBASE_DB_ROOT = 'https://ff-2022-633ed-default-rtdb.firebaseio.com';
+        const FIREBASE_GIFT_URL = `${FIREBASE_DB_ROOT}/gift`;
+        const FIREBASE_DEVICES_URL = `${FIREBASE_DB_ROOT}/devices`;
         const SEND_ICON_URL = 'https://images.icon-icons.com/5232/PNG/96/294060_paper-plane-icon.png';
-        const LOCK_ICON_URL = 'https://images.icon-icons.com/2440/PNG/96/lock_icon_148524.png';
+        const GIFT_ICON_URL = 'https://raw.githubusercontent.com/0xme/ff-resources/refs/heads/main/pngs/300x300/FF_ui_Gift_box02.png';
 
         let copyCounter = 0;
+        let autoModalShownForExhaustion = false;
+
+        function getDeviceId() {
+            try {
+                let id = localStorage.getItem(DEVICE_ID_STORAGE_KEY);
+                if (!id) {
+                    const rand = Math.random().toString(36).substring(2, 12);
+                    const screenPart = `${screen.width || 0}x${screen.height || 0}x${navigator.language || ''}`;
+                    let hash = 0;
+                    const seed = `${rand}-${screenPart}-${Date.now()}`;
+                    for (let i = 0; i < seed.length; i++) {
+                        hash = ((hash << 5) - hash) + seed.charCodeAt(i);
+                        hash |= 0;
+                    }
+                    id = `dev_${Math.abs(hash).toString(36)}_${rand}`;
+                    localStorage.setItem(DEVICE_ID_STORAGE_KEY, id);
+                }
+                return id;
+            } catch (e) {
+                return 'dev_default';
+            }
+        }
+
+        function syncDeviceQuotaToFirebase(state) {
+            const deviceId = getDeviceId();
+            try {
+                fetch(`${FIREBASE_DEVICES_URL}/${encodeURIComponent(deviceId)}.json`, {
+                    method: 'PUT',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        used: state.used,
+                        maxAttempts: state.maxAttempts,
+                        resetAt: state.resetAt,
+                        updatedAt: Date.now()
+                    })
+                }).catch(() => {});
+            } catch (e) {}
+        }
+
+        async function loadDeviceQuotaFromFirebase() {
+            const deviceId = getDeviceId();
+            const now = Date.now();
+            try {
+                const res = await fetch(`${FIREBASE_DEVICES_URL}/${encodeURIComponent(deviceId)}.json`);
+                if (!res.ok) return;
+                const remote = await res.json();
+                if (!remote || typeof remote !== 'object') {
+                    syncDeviceQuotaToFirebase(getQuotaState());
+                    return;
+                }
+                if (typeof remote.resetAt !== 'number' || now >= remote.resetAt) {
+                    const fresh = { used: 0, maxAttempts: DEFAULT_DAILY_LIMIT, resetAt: now + WINDOW_MS };
+                    saveQuotaState(fresh);
+                    syncDeviceQuotaToFirebase(fresh);
+                    autoModalShownForExhaustion = false;
+                    updateQuotaTimerDisplay();
+                    return;
+                }
+                const localState = getQuotaState();
+                const merged = {
+                    used: Math.max(Number(localState.used) || 0, Number(remote.used) || 0),
+                    maxAttempts: Number(remote.maxAttempts) || Number(localState.maxAttempts) || DEFAULT_DAILY_LIMIT,
+                    resetAt: remote.resetAt
+                };
+                saveQuotaState(merged);
+                updateQuotaTimerDisplay();
+            } catch (e) {}
+        }
 
         function getQuotaState() {
             const now = Date.now();
@@ -934,24 +1123,45 @@ HTML_TEMPLATE = """
                 const raw = localStorage.getItem(QUOTA_STORAGE_KEY);
                 const parsed = raw ? JSON.parse(raw) : null;
                 if (!parsed || typeof parsed.resetAt !== 'number' || now >= parsed.resetAt) {
-                    const fresh = { used: 0, limit: MAX_DAILY_ATTEMPTS, resetAt: now + WINDOW_MS };
+                    const fresh = { used: 0, maxAttempts: DEFAULT_DAILY_LIMIT, resetAt: now + WINDOW_MS };
                     localStorage.setItem(QUOTA_STORAGE_KEY, JSON.stringify(fresh));
+                    autoModalShownForExhaustion = false;
                     return fresh;
                 }
-                const limit = Number(parsed.limit) > 0 ? Number(parsed.limit) : MAX_DAILY_ATTEMPTS;
                 return {
                     used: Number(parsed.used) || 0,
-                    limit: limit,
+                    maxAttempts: Number(parsed.maxAttempts) || DEFAULT_DAILY_LIMIT,
                     resetAt: parsed.resetAt
                 };
             } catch (e) {
-                return { used: 0, limit: MAX_DAILY_ATTEMPTS, resetAt: now + WINDOW_MS };
+                return { used: 0, maxAttempts: DEFAULT_DAILY_LIMIT, resetAt: now + WINDOW_MS };
             }
         }
 
-        function isQuotaExhausted() {
-            const state = getQuotaState();
-            return state.used >= state.limit;
+        function saveQuotaState(state) {
+            try {
+                localStorage.setItem(QUOTA_STORAGE_KEY, JSON.stringify(state));
+            } catch (e) {}
+        }
+
+        function getRedeemedLocalCodes() {
+            try {
+                const raw = localStorage.getItem(REDEEMED_CODES_KEY);
+                const parsed = raw ? JSON.parse(raw) : [];
+                return Array.isArray(parsed) ? parsed : [];
+            } catch (e) {
+                return [];
+            }
+        }
+
+        function markCodeRedeemedLocally(codeKey) {
+            const list = getRedeemedLocalCodes();
+            if (!list.includes(codeKey)) {
+                list.push(codeKey);
+                try {
+                    localStorage.setItem(REDEEMED_CODES_KEY, JSON.stringify(list));
+                } catch (e) {}
+            }
         }
 
         function formatRemainingTime(remainingMs) {
@@ -966,66 +1176,219 @@ HTML_TEMPLATE = """
         function updateQuotaTimerDisplay() {
             const timerEl = document.getElementById('historyQuotaTimer');
             const state = getQuotaState();
-            const remainingAttempts = Math.max(0, state.limit - state.used);
+            const remainingAttempts = Math.max(0, state.maxAttempts - state.used);
             if (timerEl) {
                 const remainingTime = formatRemainingTime(state.resetAt - Date.now());
-                timerEl.textContent = `${remainingAttempts}/${state.limit} • ${remainingTime}`;
+                timerEl.textContent = `${remainingAttempts}/${state.maxAttempts} • ${remainingTime}`;
             }
             updateSendButtonLockState();
+
+            if (remainingAttempts <= 0 && !autoModalShownForExhaustion) {
+                autoModalShownForExhaustion = true;
+                openRedeemModal();
+            } else if (remainingAttempts > 0) {
+                autoModalShownForExhaustion = false;
+            }
         }
 
         function consumeQuotaAttempt() {
             const state = getQuotaState();
             const updated = {
-                used: Math.min(state.limit, state.used + 1),
-                limit: state.limit,
+                used: Math.min(state.maxAttempts, state.used + 1),
+                maxAttempts: state.maxAttempts,
                 resetAt: state.resetAt
             };
-            try {
-                localStorage.setItem(QUOTA_STORAGE_KEY, JSON.stringify(updated));
-            } catch (e) {}
+            saveQuotaState(updated);
+            syncDeviceQuotaToFirebase(updated);
             updateSendButtonLockState();
             updateQuotaTimerDisplay();
             return updated;
         }
 
-        function addBonusAttempts(bonusCount) {
-            const state = getQuotaState();
-            const updated = {
-                used: 0,
-                limit: Math.max(MAX_DAILY_ATTEMPTS, Number(bonusCount) || MAX_DAILY_ATTEMPTS),
-                resetAt: state.resetAt
-            };
-            try {
-                localStorage.setItem(QUOTA_STORAGE_KEY, JSON.stringify(updated));
-            } catch (e) {}
-            updateSendButtonLockState();
-            updateQuotaTimerDisplay();
-        }
-
         function updateSendButtonLockState() {
+            const state = getQuotaState();
             const btn = document.getElementById('searchBtn');
             const icon = document.getElementById('searchBtnIcon');
-            const input = document.getElementById('uidInput');
-            const wrapper = document.getElementById('inputWrapper');
-            if (!btn || !icon || !input || !wrapper) return;
+            const label = document.getElementById('searchBtnLabel');
+            if (!btn || !icon) return;
 
-            if (isQuotaExhausted()) {
+            if (state.used >= state.maxAttempts) {
                 btn.disabled = false;
-                icon.src = LOCK_ICON_URL;
-                icon.alt = 'Locked';
-                input.type = 'text';
-                input.removeAttribute('inputmode');
-                input.placeholder = 'REDEEM CODE';
-                wrapper.classList.add('locked-mode');
+                btn.classList.add('redeem-mode');
+                icon.src = GIFT_ICON_URL;
+                icon.alt = 'Gift';
+                if (label) label.style.display = 'none';
             } else {
                 btn.disabled = false;
+                btn.classList.remove('redeem-mode');
                 icon.src = SEND_ICON_URL;
                 icon.alt = 'Search';
-                input.type = 'text';
-                input.setAttribute('inputmode', 'numeric');
-                input.placeholder = 'ID PLAYER FF';
-                wrapper.classList.remove('locked-mode');
+                if (label) label.style.display = 'none';
+            }
+        }
+
+        function openRedeemModal() {
+            const backdrop = document.getElementById('redeemBackdrop');
+            const statusEl = document.getElementById('redeemStatusMsg');
+            const inputEl = document.getElementById('redeemCodeInput');
+            if (statusEl) {
+                statusEl.textContent = '';
+                statusEl.className = 'redeem-status';
+            }
+            if (backdrop) {
+                backdrop.classList.add('open');
+            }
+            if (inputEl) {
+                setTimeout(() => inputEl.focus(), 50);
+            }
+        }
+
+        function closeRedeemModal() {
+            const backdrop = document.getElementById('redeemBackdrop');
+            if (backdrop) {
+                backdrop.classList.remove('open');
+            }
+        }
+
+        function handleRedeemBackdropClick(event) {
+            if (event.target && event.target.id === 'redeemBackdrop') {
+                closeRedeemModal();
+            }
+        }
+
+        function parseGiftAttemptsReward(entry) {
+            if (typeof entry === 'number' && entry > 0) {
+                return Math.floor(entry);
+            }
+            if (typeof entry === 'string') {
+                const n = Number(entry);
+                if (!Number.isNaN(n) && n > 0) return Math.floor(n);
+            }
+            if (typeof entry === 'object' && entry !== null) {
+                const candidate = entry.attempts ?? entry.count ?? entry.amount ?? entry.quota ?? entry.tries ?? entry.value ?? DEFAULT_DAILY_LIMIT;
+                const n = Number(candidate);
+                if (!Number.isNaN(n) && n > 0) return Math.floor(n);
+            }
+            return DEFAULT_DAILY_LIMIT;
+        }
+
+        function isGiftUsed(entry) {
+            if (typeof entry === 'boolean') return !entry;
+            if (typeof entry === 'object' && entry !== null) {
+                if (entry.used === true || entry.redeemed === true || entry.claimed === true) return true;
+                if (entry.active === false || entry.valid === false) return true;
+                if (typeof entry.remaining !== 'undefined' && Number(entry.remaining) <= 0) return true;
+            }
+            return false;
+        }
+
+        async function submitRedeemCode() {
+            const inputEl = document.getElementById('redeemCodeInput');
+            const submitBtn = document.getElementById('redeemSubmitBtn');
+            const statusEl = document.getElementById('redeemStatusMsg');
+            if (!inputEl || !submitBtn || !statusEl) return;
+
+            const rawCode = inputEl.value.trim();
+            if (!rawCode) {
+                statusEl.textContent = 'يرجى إدخال الكود أولاً.';
+                statusEl.className = 'redeem-status error';
+                return;
+            }
+
+            if (getRedeemedLocalCodes().includes(rawCode)) {
+                statusEl.textContent = 'تم استخدام هذا الكود مسبقاً.';
+                statusEl.className = 'redeem-status error';
+                return;
+            }
+
+            submitBtn.disabled = true;
+            statusEl.textContent = 'جاري التحقق من الكود...';
+            statusEl.className = 'redeem-status';
+
+            try {
+                const res = await fetch(`${FIREBASE_GIFT_URL}.json`);
+                if (!res.ok) {
+                    throw new Error('Firebase response error');
+                }
+                const giftData = await res.json();
+                if (!giftData || typeof giftData !== 'object') {
+                    statusEl.textContent = 'الكود غير صالح أو غير موجود.';
+                    statusEl.className = 'redeem-status error';
+                    submitBtn.disabled = false;
+                    return;
+                }
+
+                let matchedKey = null;
+                let matchedEntry = null;
+
+                if (Object.prototype.hasOwnProperty.call(giftData, rawCode)) {
+                    matchedKey = rawCode;
+                    matchedEntry = giftData[rawCode];
+                } else {
+                    for (const [key, val] of Object.entries(giftData)) {
+                        if (key === rawCode || (typeof val === 'object' && val !== null && String(val.code || '').trim() === rawCode)) {
+                            matchedKey = key;
+                            matchedEntry = val;
+                            break;
+                        }
+                    }
+                }
+
+                if (!matchedKey || matchedEntry === null || matchedEntry === undefined) {
+                    statusEl.textContent = 'الكود غير صحيح.';
+                    statusEl.className = 'redeem-status error';
+                    submitBtn.disabled = false;
+                    return;
+                }
+
+                if (isGiftUsed(matchedEntry)) {
+                    statusEl.textContent = 'هذا الكود مستخدم بالفعل.';
+                    statusEl.className = 'redeem-status error';
+                    submitBtn.disabled = false;
+                    return;
+                }
+
+                const rewardAttempts = parseGiftAttemptsReward(matchedEntry);
+                const quotaState = getQuotaState();
+                const updatedQuota = {
+                    used: 0,
+                    maxAttempts: rewardAttempts,
+                    resetAt: quotaState.resetAt
+                };
+                saveQuotaState(updatedQuota);
+                syncDeviceQuotaToFirebase(updatedQuota);
+                markCodeRedeemedLocally(rawCode);
+
+                try {
+                    const deviceId = getDeviceId();
+                    if (typeof matchedEntry === 'object' && matchedEntry !== null) {
+                        await fetch(`${FIREBASE_GIFT_URL}/${encodeURIComponent(matchedKey)}.json`, {
+                            method: 'PATCH',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ used: true, redeemedAt: Date.now(), deviceId: deviceId })
+                        });
+                    } else {
+                        await fetch(`${FIREBASE_GIFT_URL}/${encodeURIComponent(matchedKey)}.json`, {
+                            method: 'DELETE'
+                        });
+                    }
+                } catch (e) {}
+
+                autoModalShownForExhaustion = false;
+                updateQuotaTimerDisplay();
+                inputEl.value = '';
+                statusEl.textContent = `تم تفعيل الكود! حصلت على ${rewardAttempts} محاولات.`;
+                statusEl.className = 'redeem-status success';
+
+                setTimeout(() => {
+                    closeRedeemModal();
+                }, 900);
+
+            } catch (err) {
+                statusEl.textContent = 'تعذر الاتصال بقاعدة البيانات للتحقق من الكود.';
+                statusEl.className = 'redeem-status error';
+            } finally {
+                submitBtn.disabled = false;
             }
         }
 
@@ -1065,10 +1428,6 @@ HTML_TEMPLATE = """
 
         function searchFromHistory(uid) {
             closeHistoryPopover();
-            if (isQuotaExhausted()) {
-                updateSendButtonLockState();
-                return;
-            }
             const cleanUid = String(uid || '').trim();
             if (!cleanUid) return;
             uidInputEl.value = toFancyDigits(cleanUid);
@@ -1138,26 +1497,25 @@ HTML_TEMPLATE = """
 
         const uidInputEl = document.getElementById("uidInput");
         const chatContainerEl = document.getElementById("chatContainer");
+        const redeemCodeInputEl = document.getElementById("redeemCodeInput");
 
         uidInputEl.addEventListener("input", function() {
-            if (!isQuotaExhausted()) {
-                const normalVal = toNormalDigits(this.value);
-                this.value = toFancyDigits(normalVal);
-            }
+            const normalVal = toNormalDigits(this.value);
+            this.value = toFancyDigits(normalVal);
         });
 
         uidInputEl.addEventListener("keypress", function(event) {
             if (event.key === "Enter") {
-                handleActionSubmit();
+                searchPlayer();
             }
         });
 
-        function handleActionSubmit() {
-            if (isQuotaExhausted()) {
-                redeemCode();
-            } else {
-                searchPlayer();
-            }
+        if (redeemCodeInputEl) {
+            redeemCodeInputEl.addEventListener("keypress", function(event) {
+                if (event.key === "Enter") {
+                    submitRedeemCode();
+                }
+            });
         }
 
         function scrollToBottom() {
@@ -1545,87 +1903,12 @@ HTML_TEMPLATE = """
             `;
         }
 
-        async function redeemCode() {
-            const code = uidInputEl.value.trim();
-            if (!code) return;
-
-            uidInputEl.value = '';
-
-            const welcomeRow = document.getElementById('welcomeRow');
-            if (welcomeRow) {
-                welcomeRow.remove();
-            }
-
-            const userMsgRow = document.createElement('div');
-            userMsgRow.className = 'message-row user';
-            userMsgRow.innerHTML = `
-                <div class="user-bubble">
-                    <span>${escapeHtmlText(code)}</span>
-                </div>
-            `;
-            chatContainerEl.appendChild(userMsgRow);
-
-            const botMsgRow = document.createElement('div');
-            botMsgRow.className = 'message-row bot';
-            botMsgRow.innerHTML = `
-                <div class="bot-status-bubble">
-                    <img src="https://images.icon-icons.com/390/PNG/96/clockwise-rotation_38553.png" alt="Loading" class="loading-img">
-                    <div>
-                        <div class="status-desc">REDEEM CODE</div>
-                    </div>
-                </div>
-            `;
-            chatContainerEl.appendChild(botMsgRow);
-            scrollToBottom();
-
-            try {
-                const response = await fetch('/api/redeem', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ code: code })
-                });
-                const result = await response.json();
-
-                if (!response.ok || !result.valid) {
-                    botMsgRow.innerHTML = `
-                        <div class="bot-status-bubble">
-                            <div>
-                                <div class="status-title error-text">Invalid Code</div>
-                                <div class="status-desc">${escapeHtmlText(result.message || 'الكود غير صحيح أو تم استخدامه مسبقاً.')}</div>
-                            </div>
-                        </div>
-                    `;
-                    scrollToBottom();
-                    return;
-                }
-
-                addBonusAttempts(result.attempts || MAX_DAILY_ATTEMPTS);
-                botMsgRow.innerHTML = `
-                    <div class="bot-status-bubble">
-                        <div>
-                            <div class="status-title success-text">Code Redeemed</div>
-                            <div class="status-desc">${escapeHtmlText(result.message || 'تمت إضافة محاولات جديدة بنجاح.')}</div>
-                        </div>
-                    </div>
-                `;
-                scrollToBottom();
-            } catch (err) {
-                botMsgRow.innerHTML = `
-                    <div class="bot-status-bubble">
-                        <div>
-                            <div class="status-title error-text">Connection Error</div>
-                            <div class="status-desc">Failed to verify code.</div>
-                        </div>
-                    </div>
-                `;
-                scrollToBottom();
-            }
-        }
-
         async function searchPlayer() {
-            if (isQuotaExhausted()) {
+            const quota = getQuotaState();
+            if (quota.used >= quota.maxAttempts) {
                 updateSendButtonLockState();
                 updateQuotaTimerDisplay();
+                openRedeemModal();
                 return;
             }
 
@@ -1713,12 +1996,12 @@ HTML_TEMPLATE = """
 
         renderHistoryPopover();
         updateQuotaTimerDisplay();
+        loadDeviceQuotaFromFirebase();
         setInterval(updateQuotaTimerDisplay, 1000);
     </script>
 </body>
 </html>
 """
-
 
 def find_value(obj, target_key):
     """البحث عن المفتاح في أي مستوى داخل استجابة JSON"""
@@ -1737,40 +2020,9 @@ def find_value(obj, target_key):
                 return res
     return None
 
-
 @app.route('/')
 def index():
-    ensure_gift_files()
     return render_template_string(HTML_TEMPLATE)
-
-
-@app.route('/api/redeem', methods=['POST'])
-def redeem_gift_code():
-    payload = request.get_json(silent=True) or {}
-    code = str(payload.get('code', '')).strip().upper()
-    if not code:
-        return jsonify({'valid': False, 'message': 'يرجى إدخال الكود.'}), 400
-
-    with gift_lock:
-        available_codes = load_codes(GIFT_FILE_PATH)
-        used_codes = load_codes(USED_GIFT_FILE_PATH)
-
-        if code in used_codes:
-            return jsonify({'valid': False, 'message': 'تم استخدام هذا الكود مسبقاً.'}), 400
-
-        if code not in available_codes:
-            return jsonify({'valid': False, 'message': 'الكود غير موجود في ملف gift.txt.'}), 404
-
-        available_codes.remove(code)
-        save_remaining_codes(available_codes)
-        mark_code_as_used(code)
-
-    return jsonify({
-        'valid': True,
-        'attempts': BONUS_ATTEMPTS_PER_CODE,
-        'message': f'تم تفعيل الكود بنجاح وإضافة {BONUS_ATTEMPTS_PER_CODE} محاولات.'
-    })
-
 
 @app.route('/api/player')
 def get_player():
@@ -1784,7 +2036,10 @@ def get_player():
         if resp.status_code != 200:
             return jsonify({'error': 'API returned an error or invalid UID'}), 404
 
-        raw_data = resp.json()
+        try:
+            raw_data = resp.json()
+        except ValueError:
+            return jsonify({'error': 'Invalid response format from external API'}), 502
 
         keys = [
             'accountId', 'nickname', 'region', 'level', 'exp',
@@ -1830,10 +2085,10 @@ def get_player():
         return jsonify(extracted)
     except requests.Timeout:
         return jsonify({'error': 'Request timed out after 10 seconds'}), 504
+    except requests.RequestException as e:
+        return jsonify({'error': str(e)}), 502
     except Exception as e:
         return jsonify({'error': str(e)}), 500
 
-
 if __name__ == '__main__':
-    ensure_gift_files()
     app.run(host='127.0.0.1', port=5000, debug=False)
