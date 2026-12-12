@@ -1,0 +1,14 @@
+{
+  "id": "com.infofreefire.app",
+  "name": "INFO PLAYER FF ",
+  "short_name": "ff",
+  "description": "",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "theme_color": "#00f0ff",
+  "background_color": "#000000",
+  "dir": "auto",
+  "icons": []
+}
