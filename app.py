@@ -2030,7 +2030,7 @@ def get_player():
     if not uid:
         return jsonify({'error': 'UID is required'}), 400
 
-    api_url = f"https://nirob-x-info.vercel.app/info?uid={uid}"
+    api_url = f"https://auraffxserverinfocheckerapi.onrender.com/api/player?uid={uid}"
     try:
         resp = requests.get(api_url, timeout=10)
         if resp.status_code != 200:
