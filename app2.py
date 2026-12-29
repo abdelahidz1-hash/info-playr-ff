@@ -6,7 +6,6 @@ import requests
 
 app = Flask(__name__)
 
-PRIMARY_API_URL = "https://auraffxserverinfocheckerapi.onrender.com/api/player"
 API_URL = "https://api.gameskinbo.com/ff-info/get"
 API_KEYS = [
     os.environ.get("GAMESKINBO_API_KEY") or "w-hjBpwmPVzCOTB0APH3mWKWzIWPS-sXxMFo2oWBBsI",
@@ -80,26 +79,6 @@ def get_player():
 
     last_error = None
     exhausted_keys = []
-
-    # المصدر الدائم الأول قبل مفاتيح gameskinbo
-    try:
-        pr = requests.get(
-            PRIMARY_API_URL,
-            params={"uid": uid, "region": region},
-            timeout=15,
-        )
-        if 200 <= pr.status_code < 300:
-            resp = app.response_class(
-                response=pr.text,
-                status=pr.status_code,
-                mimetype="application/json",
-            )
-            resp.headers["Content-Type"] = "application/json; charset=utf-8"
-            resp.headers["X-API-Source"] = "primary"
-            return resp
-        last_error = f"Primary HTTP {pr.status_code}"
-    except requests.RequestException as e:
-        last_error = str(e)
 
     for idx, api_key in enumerate(API_KEYS, start=1):
         count, remaining, retry_after = _get_key_state(api_key)
