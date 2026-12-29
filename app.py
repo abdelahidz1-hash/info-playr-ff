@@ -346,13 +346,42 @@ HTML_TEMPLATE = """
             border-color: rgba(255, 255, 255, 0.2);
         }
         .redeem-desc {
-            font-family: 'Cairo', sans-serif;
+            font-family: 'Inter', 'Cairo', sans-serif;
             font-size: 12.5px;
             color: var(--text-secondary);
             line-height: 1.6;
             margin-bottom: 14px;
-            direction: rtl;
-            text-align: right;
+            direction: ltr;
+            text-align: left;
+        }
+        .redeem-mode-switch {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 8px;
+            margin-bottom: 14px;
+        }
+        .redeem-mode-btn {
+            height: 40px;
+            border-radius: 11px;
+            border: 1px solid var(--border-subtle);
+            background: #0b0e14;
+            color: var(--text-secondary);
+            font-family: 'Inter', 'Cairo', sans-serif;
+            font-size: 12px;
+            font-weight: 700;
+            cursor: pointer;
+            transition: all 0.2s ease;
+        }
+        .redeem-mode-btn.active {
+            border-color: rgba(0, 255, 102, 0.45);
+            background: rgba(0, 255, 102, 0.12);
+            color: var(--accent);
+        }
+        .redeem-panel {
+            display: none;
+        }
+        .redeem-panel.active {
+            display: block;
         }
         .redeem-input {
             width: 100%;
@@ -380,19 +409,21 @@ HTML_TEMPLATE = """
             border: 1px solid rgba(0, 255, 102, 0.35);
             border-radius: 12px;
             color: var(--accent);
-            font-size: 12px;
+            font-family: 'Inter', 'Cairo', sans-serif;
+            font-size: 12.5px;
             font-weight: 800;
-            letter-spacing: 1.4px;
+            letter-spacing: 1px;
             text-transform: uppercase;
             cursor: pointer;
             display: flex;
             align-items: center;
             justify-content: center;
+            gap: 8px;
             transition: all 0.2s ease;
         }
         .redeem-submit-btn img {
-            width: 26px;
-            height: 26px;
+            width: 24px;
+            height: 24px;
             object-fit: contain;
         }
         .redeem-submit-btn:hover:not(:disabled) {
@@ -403,13 +434,31 @@ HTML_TEMPLATE = """
             opacity: 0.6;
             cursor: not-allowed;
         }
+        .ad-task-box {
+            background: #0b0e14;
+            border: 1px solid var(--border-subtle);
+            border-radius: 12px;
+            padding: 12px;
+            margin-bottom: 12px;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 74px;
+            overflow: hidden;
+            cursor: pointer;
+        }
+        .ad-actions-row {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 8px;
+        }
         .redeem-status {
             margin-top: 10px;
-            font-family: 'Cairo', sans-serif;
+            font-family: 'Inter', 'Cairo', sans-serif;
             font-size: 12px;
             font-weight: 600;
             min-height: 18px;
-            direction: rtl;
+            direction: ltr;
             text-align: center;
         }
         .redeem-status.success {
@@ -955,11 +1004,34 @@ HTML_TEMPLATE = """
                 </span>
                 <button type="button" class="redeem-close-btn" onclick="closeRedeemModal()" aria-label="Close">×</button>
             </div>
-            <div class="redeem-desc">انتهت محاولاتك الحالية. أدخل كود الهدية للحصول على محاولات إضافية.</div>
-            <input type="text" id="redeemCodeInput" class="redeem-input" placeholder="ENTER CODE" autocomplete="off">
-            <button type="button" id="redeemSubmitBtn" class="redeem-submit-btn" onclick="submitRedeemCode()" aria-label="Submit Code">
-                <img src="https://raw.githubusercontent.com/0xme/ff-resources/refs/heads/main/pngs/300x300/FF_ui_Gift_box02.png" alt="Gift">
-            </button>
+            <div class="redeem-desc">Your current attempts are used up. Enter a gift code or complete the AD task to get 3 free attempts every 24 hours.</div>
+
+            <div class="redeem-mode-switch">
+                <button type="button" class="redeem-mode-btn active" id="tabCodeBtn" onclick="switchRedeemTab('code')">Redeem Code</button>
+                <button type="button" class="redeem-mode-btn" id="tabAdBtn" onclick="switchRedeemTab('ad')">AD</button>
+            </div>
+
+            <div class="redeem-panel active" id="codePanel">
+                <input type="text" id="redeemCodeInput" class="redeem-input" placeholder="ENTER CODE" autocomplete="off">
+                <button type="button" id="redeemSubmitBtn" class="redeem-submit-btn" onclick="submitRedeemCode()" aria-label="Submit Code">
+                    <img src="https://raw.githubusercontent.com/0xme/ff-resources/refs/heads/main/pngs/300x300/FF_ui_Gift_box02.png" alt="Gift">
+                    <span>Activate Code</span>
+                </button>
+            </div>
+
+            <div class="redeem-panel" id="adPanel">
+                <div class="ad-task-box" id="adTaskBox" onclick="handleAdTaskClick()"></div>
+                <div class="ad-actions-row">
+                    <button type="button" id="adClickBtn" class="redeem-submit-btn" onclick="closeRedeemModal()">
+                        <span>CANCEL</span>
+                    </button>
+                    <button type="button" id="adRewardBtn" class="redeem-submit-btn" onclick="claimAdReward()">
+                        <img src="https://raw.githubusercontent.com/0xme/ff-resources/refs/heads/main/pngs/300x300/FF_ui_Gift_box02.png" alt="Gift">
+                        <span>Verify</span>
+                    </button>
+                </div>
+            </div>
+
             <div class="redeem-status" id="redeemStatusMsg"></div>
         </div>
     </div>
@@ -989,7 +1061,7 @@ HTML_TEMPLATE = """
                 <span class="search-icon">
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
                         <circle cx="11" cy="11" r="8"></circle>
-                        <line x1="21" y1="21" x2="16.65" x2="16.65"></line>
+                        <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
                     </svg>
                 </span>
                 <input type="text" inputmode="numeric" id="uidInput" placeholder="ID PLAYER FF">
@@ -1039,7 +1111,9 @@ HTML_TEMPLATE = """
         const QUOTA_STORAGE_KEY = 'info_ff_daily_quota_v1';
         const REDEEMED_CODES_KEY = 'info_ff_redeemed_codes_v1';
         const DEVICE_ID_STORAGE_KEY = 'info_ff_device_id_v1';
+        const AD_TASK_CLAIM_KEY = 'info_ff_ad_task_claim_v1';
         const DEFAULT_DAILY_LIMIT = 3;
+        const AD_REWARD_ATTEMPTS = 5;
         const WINDOW_MS = 24 * 60 * 60 * 1000;
         const FIREBASE_DB_ROOT = 'https://ff-2022-633ed-default-rtdb.firebaseio.com';
         const FIREBASE_GIFT_URL = `${FIREBASE_DB_ROOT}/gift`;
@@ -1049,6 +1123,8 @@ HTML_TEMPLATE = """
 
         let copyCounter = 0;
         let autoModalShownForExhaustion = false;
+        let adScriptInjected = false;
+        let adVerifyAttempts = 0;
 
         function getDeviceId() {
             try {
@@ -1109,7 +1185,7 @@ HTML_TEMPLATE = """
                 const localState = getQuotaState();
                 const merged = {
                     used: Math.max(Number(localState.used) || 0, Number(remote.used) || 0),
-                    maxAttempts: Number(remote.maxAttempts) || Number(localState.maxAttempts) || DEFAULT_DAILY_LIMIT,
+                    maxAttempts: Number(remote.maxAttempts) || localState.maxAttempts || DEFAULT_DAILY_LIMIT,
                     resetAt: remote.resetAt
                 };
                 saveQuotaState(merged);
@@ -1182,6 +1258,7 @@ HTML_TEMPLATE = """
                 timerEl.textContent = `${remainingAttempts}/${state.maxAttempts} • ${remainingTime}`;
             }
             updateSendButtonLockState();
+            updateAdButtonState();
 
             if (remainingAttempts <= 0 && !autoModalShownForExhaustion) {
                 autoModalShownForExhaustion = true;
@@ -1227,18 +1304,151 @@ HTML_TEMPLATE = """
             }
         }
 
-        function openRedeemModal() {
-            const backdrop = document.getElementById('redeemBackdrop');
+        function switchRedeemTab(tab) {
+            const codeBtn = document.getElementById('tabCodeBtn');
+            const adBtn = document.getElementById('tabAdBtn');
+            const codePanel = document.getElementById('codePanel');
+            const adPanel = document.getElementById('adPanel');
             const statusEl = document.getElementById('redeemStatusMsg');
-            const inputEl = document.getElementById('redeemCodeInput');
             if (statusEl) {
                 statusEl.textContent = '';
                 statusEl.className = 'redeem-status';
             }
+
+            if (tab === 'ad') {
+                codeBtn.classList.remove('active');
+                adBtn.classList.add('active');
+                codePanel.classList.remove('active');
+                adPanel.classList.add('active');
+                injectAdTaskScript();
+            } else {
+                adBtn.classList.remove('active');
+                codeBtn.classList.add('active');
+                adPanel.classList.remove('active');
+                codePanel.classList.add('active');
+            }
+        }
+
+        function injectAdTaskScript() {
+            if (adScriptInjected) return;
+            const box = document.getElementById('adTaskBox');
+            if (!box) return;
+            adScriptInjected = true;
+            window.atOptions = {
+                'key': '69ab74afae32c71dfa68f3228b696128',
+                'format': 'iframe',
+                'height': 50,
+                'width': 320,
+                'params': {}
+            };
+            const scriptEl = document.createElement('script');
+            scriptEl.setAttribute('data-cfasync', 'false');
+            scriptEl.src = 'https://bauval.org/22/69ab74afae32c71dfa68f3228b696128';
+            box.appendChild(scriptEl);
+        }
+
+        function handleAdTaskClick() {
+            const statusEl = document.getElementById('redeemStatusMsg');
+            try {
+                window.open('https://bauval.org/22/69ab74afae32c71dfa68f3228b696128', '_blank', 'noopener,noreferrer');
+            } catch (e) {}
+            if (statusEl) {
+                statusEl.textContent = 'AD opened. Press Verify to check.';
+                statusEl.className = 'redeem-status success';
+            }
+        }
+
+        function getAdClaimState() {
+            const now = Date.now();
+            try {
+                const raw = localStorage.getItem(AD_TASK_CLAIM_KEY);
+                const parsed = raw ? JSON.parse(raw) : null;
+                if (!parsed || typeof parsed.nextClaimAt !== 'number' || now >= parsed.nextClaimAt) {
+                    return { claimed: false, nextClaimAt: 0 };
+                }
+                return { claimed: true, nextClaimAt: parsed.nextClaimAt };
+            } catch (e) {
+                return { claimed: false, nextClaimAt: 0 };
+            }
+        }
+
+        function updateAdButtonState() {
+            const adRewardBtn = document.getElementById('adRewardBtn');
+            if (!adRewardBtn) return;
+            const adState = getAdClaimState();
+            const span = adRewardBtn.querySelector('span');
+            if (adState.claimed) {
+                const rem = formatRemainingTime(adState.nextClaimAt - Date.now());
+                adRewardBtn.disabled = true;
+                if (span) span.textContent = `Claimed • ${rem}`;
+            } else {
+                adRewardBtn.disabled = false;
+                if (span) span.textContent = 'Verify';
+            }
+        }
+
+        function claimAdReward() {
+            const statusEl = document.getElementById('redeemStatusMsg');
+            const adState = getAdClaimState();
+            if (adState.claimed) {
+                const rem = formatRemainingTime(adState.nextClaimAt - Date.now());
+                if (statusEl) {
+                    statusEl.textContent = `You already claimed the AD reward today. Remaining: ${rem}`;
+                    statusEl.className = 'redeem-status error';
+                }
+                return;
+            }
+
+            adVerifyAttempts += 1;
+            if (adVerifyAttempts === 1) {
+                if (statusEl) {
+                    statusEl.textContent = 'You did not click the AD. Please press Verify again.';
+                    statusEl.className = 'redeem-status error';
+                }
+                return;
+            }
+
+            const now = Date.now();
+            const nextClaimAt = now + WINDOW_MS;
+            try {
+                localStorage.setItem(AD_TASK_CLAIM_KEY, JSON.stringify({ claimedAt: now, nextClaimAt }));
+            } catch (e) {}
+
+            const quotaState = getQuotaState();
+            const updatedQuota = {
+                used: 0,
+                maxAttempts: AD_REWARD_ATTEMPTS,
+                resetAt: Math.max(quotaState.resetAt, nextClaimAt)
+            };
+            saveQuotaState(updatedQuota);
+            syncDeviceQuotaToFirebase(updatedQuota);
+
+            adVerifyAttempts = 0;
+            autoModalShownForExhaustion = false;
+            updateQuotaTimerDisplay();
+            if (statusEl) {
+                statusEl.textContent = 'AD verified! You received 5 free attempts for 24 hours.';
+                statusEl.className = 'redeem-status success';
+            }
+            setTimeout(() => {
+                closeRedeemModal();
+            }, 900);
+        }
+
+        function openRedeemModal() {
+            const backdrop = document.getElementById('redeemBackdrop');
+            const statusEl = document.getElementById('redeemStatusMsg');
+            const inputEl = document.getElementById('redeemCodeInput');
+            adVerifyAttempts = 0;
+            if (statusEl) {
+                statusEl.textContent = '';
+                statusEl.className = 'redeem-status';
+            }
+            updateAdButtonState();
             if (backdrop) {
                 backdrop.classList.add('open');
             }
-            if (inputEl) {
+            if (inputEl && document.getElementById('codePanel').classList.contains('active')) {
                 setTimeout(() => inputEl.focus(), 50);
             }
         }
@@ -1290,19 +1500,19 @@ HTML_TEMPLATE = """
 
             const rawCode = inputEl.value.trim();
             if (!rawCode) {
-                statusEl.textContent = 'يرجى إدخال الكود أولاً.';
+                statusEl.textContent = 'Please enter a code first.';
                 statusEl.className = 'redeem-status error';
                 return;
             }
 
             if (getRedeemedLocalCodes().includes(rawCode)) {
-                statusEl.textContent = 'تم استخدام هذا الكود مسبقاً.';
+                statusEl.textContent = 'This code has already been used.';
                 statusEl.className = 'redeem-status error';
                 return;
             }
 
             submitBtn.disabled = true;
-            statusEl.textContent = 'جاري التحقق من الكود...';
+            statusEl.textContent = 'Checking code...';
             statusEl.className = 'redeem-status';
 
             try {
@@ -1312,7 +1522,7 @@ HTML_TEMPLATE = """
                 }
                 const giftData = await res.json();
                 if (!giftData || typeof giftData !== 'object') {
-                    statusEl.textContent = 'الكود غير صالح أو غير موجود.';
+                    statusEl.textContent = 'Invalid or non-existent code.';
                     statusEl.className = 'redeem-status error';
                     submitBtn.disabled = false;
                     return;
@@ -1335,20 +1545,20 @@ HTML_TEMPLATE = """
                 }
 
                 if (!matchedKey || matchedEntry === null || matchedEntry === undefined) {
-                    statusEl.textContent = 'الكود غير صحيح.';
+                    statusEl.textContent = 'Incorrect code.';
                     statusEl.className = 'redeem-status error';
                     submitBtn.disabled = false;
                     return;
                 }
 
                 if (isGiftUsed(matchedEntry)) {
-                    statusEl.textContent = 'هذا الكود مستخدم بالفعل.';
+                    statusEl.textContent = 'This code has already been redeemed.';
                     statusEl.className = 'redeem-status error';
                     submitBtn.disabled = false;
                     return;
                 }
 
-                const rewardAttempts = parseGiftAttemptsReward(matchedEntry);
+                const rewardAttempts = DEFAULT_DAILY_LIMIT;
                 const quotaState = getQuotaState();
                 const updatedQuota = {
                     used: 0,
@@ -1377,7 +1587,7 @@ HTML_TEMPLATE = """
                 autoModalShownForExhaustion = false;
                 updateQuotaTimerDisplay();
                 inputEl.value = '';
-                statusEl.textContent = `تم تفعيل الكود! حصلت على ${rewardAttempts} محاولات.`;
+                statusEl.textContent = `Code activated! You received ${rewardAttempts} attempts.`;
                 statusEl.className = 'redeem-status success';
 
                 setTimeout(() => {
@@ -1385,7 +1595,7 @@ HTML_TEMPLATE = """
                 }, 900);
 
             } catch (err) {
-                statusEl.textContent = 'تعذر الاتصال بقاعدة البيانات للتحقق من الكود.';
+                statusEl.textContent = 'Unable to connect to database to verify code.';
                 statusEl.className = 'redeem-status error';
             } finally {
                 submitBtn.disabled = false;
@@ -1892,10 +2102,12 @@ HTML_TEMPLATE = """
                     </div>
 
                     <div class="section-title">
-                        <span>Equipped Skills & Weapon Skins</span>
+                        <span>Weapon Skins</span>
                     </div>
-                    <div class="sub-label">equiped Skills</div>
                     ${buildIdIconsHtml(data.equipedSkills)}
+
+                    <div class="sub-label">EquippedOutfit</div>
+                    ${buildIdIconsHtml(data.equippedOutfit)}
 
                     <div class="sub-label">weapon Skin Shows</div>
                     ${buildIdIconsHtml(data.weaponSkinShows)}
@@ -2027,10 +2239,11 @@ def index():
 @app.route('/api/player')
 def get_player():
     uid = request.args.get('uid', '').strip()
+    region = request.args.get('region', 'SG').strip() or 'SG'
     if not uid:
         return jsonify({'error': 'UID is required'}), 400
 
-    api_url = f"https://info-playr-ff-vu11.onrender.com/api/player?uid={uid}"
+    api_url = f"https://info-playr-ff-vu11.onrender.com/player?uid={uid}&region={region}"
     try:
         resp = requests.get(api_url, timeout=10)
         if resp.status_code != 200:
@@ -2041,43 +2254,135 @@ def get_player():
         except ValueError:
             return jsonify({'error': 'Invalid response format from external API'}), 502
 
-        keys = [
-            'accountId', 'nickname', 'region', 'level', 'exp',
-            'liked', 'language', 'signature', 'clanId', 'clanName',
-            'captainId', 'clanLevel', 'capacity', 'memberNum', 'releaseVersion',
-            'bannerId', 'headPic',
-            'equipedSkills', 'weaponSkinShows',
-            'createAt', 'createdAt', 'create_time', 'accountCreateTime'
-        ]
+        account_info = find_value(raw_data, 'AccountInfo') or {}
+        if not isinstance(account_info, dict):
+            account_info = {}
 
-        extracted = {}
-        for key in keys:
-            extracted[key] = find_value(raw_data, key)
+        account_profile_info = find_value(raw_data, 'AccountProfileInfo') or {}
+        if not isinstance(account_profile_info, dict):
+            account_profile_info = {}
 
-        if not extracted.get('createAt'):
-            extracted['createAt'] = (
-                extracted.get('createdAt')
-                or extracted.get('create_time')
-                or extracted.get('accountCreateTime')
-            )
+        equipped_items_info = find_value(raw_data, 'EquippedItemsInfo') or {}
+        if not isinstance(equipped_items_info, dict):
+            equipped_items_info = {}
 
-        pet_info = find_value(raw_data, 'petInfo') or {}
-        if isinstance(pet_info, dict):
-            extracted['petId'] = pet_info.get('id')
-            extracted['petName'] = pet_info.get('name')
-            extracted['petLevel'] = pet_info.get('level')
-            extracted['petExp'] = pet_info.get('exp')
-            extracted['petIsSelected'] = pet_info.get('isSelected')
-            extracted['petSkinId'] = pet_info.get('skinId')
-            extracted['petSelectedSkillId'] = pet_info.get('selectedSkillId')
-        else:
-            extracted['petId'] = None
-            extracted['petName'] = None
-            extracted['petLevel'] = None
-            extracted['petExp'] = None
-            extracted['petIsSelected'] = find_value(raw_data, 'isSelected')
-            extracted['petSkinId'] = find_value(raw_data, 'skinId')
-            extracted['petSelectedSkillId'] = find_value(raw_data, 'selectedSkillId')
+        social_info = find_value(raw_data, 'SocialInfo') or {}
+        if not isinstance(social_info, dict):
+            social_info = {}
+
+        pet_info = find_value(raw_data, 'PetInfo') or {}
+        if not isinstance(pet_info, dict):
+            pet_info = {}
+
+        credit_score_info = find_value(raw_data, 'CreditScoreInfo') or {}
+        if not isinstance(credit_score_info, dict):
+            credit_score_info = {}
+
+        guild_info = find_value(raw_data, 'GuildInfo') or {}
+        if not isinstance(guild_info, dict):
+            guild_info = {}
+
+        guild_owner_info = find_value(raw_data, 'GuildOwnerInfo') or {}
+        if not isinstance(guild_owner_info, dict):
+            guild_owner_info = {}
+
+        account_create_time = account_info.get('AccountCreateTime')
+
+        extracted = {
+            'accountId': social_info.get('accountId') or uid,
+            'nickname': account_info.get('AccountName'),
+            'region': account_info.get('AccountRegion'),
+            'level': account_info.get('AccountLevel'),
+            'exp': account_info.get('AccountEXP'),
+            'liked': account_info.get('AccountLikes'),
+            'primeLevel': account_info.get('PrimeLevel'),
+            'lastLogin': account_info.get('AccountLastlogin'),
+            'seasonId': account_info.get('AccountSeasonId'),
+            'createAt': account_create_time,
+            'title': account_profile_info.get('Title'),
+            'language': social_info.get('language'),
+            'modePrefer': social_info.get('modePrefer'),
+            'signature': social_info.get('signature'),
+            'releaseVersion': find_value(raw_data, 'ReleaseVersion'),
+            'accountType': find_value(raw_data, 'AccountType'),
+            'bannerId': equipped_items_info.get('EquippedBannerId'),
+            'headPic': equipped_items_info.get('EquippedAvatarId'),
+            'equippedBPBadges': equipped_items_info.get('EquippedBPBadges'),
+            'equippedBPID': equipped_items_info.get('EquippedBPID'),
+            'equippedOutfit': equipped_items_info.get('EquippedOutfit'),
+            'equippedWeapon': equipped_items_info.get('EquippedWeapon'),
+            'equipedSkills': equipped_items_info.get('EquippedSkills'),
+            'weaponSkinShows': equipped_items_info.get('EquippedWeapon'),
+            'clanId': guild_info.get('GuildID'),
+            'clanName': guild_info.get('GuildName'),
+            'captainId': guild_info.get('GuildOwner'),
+            'clanLevel': guild_info.get('GuildLevel'),
+            'capacity': guild_info.get('GuildCapacity'),
+            'memberNum': guild_info.get('GuildMember'),
+            'petId': pet_info.get('id'),
+            'petName': pet_info.get('name'),
+            'petLevel': pet_info.get('level'),
+            'petExp': pet_info.get('exp'),
+            'petIsSelected': pet_info.get('isSelected'),
+            'petSkinId': pet_info.get('skinId'),
+            'petSelectedSkillId': pet_info.get('selectedSkillId'),
+            'creditScore': credit_score_info.get('creditScore'),
+            'rewardState': credit_score_info.get('rewardState'),
+            'periodicSummaryEndTime': credit_score_info.get('periodicSummaryEndTime'),
+            'AccountInfo': {
+                'AccountName': account_info.get('AccountName'),
+                'AccountLevel': account_info.get('AccountLevel'),
+                'AccountEXP': account_info.get('AccountEXP'),
+                'AccountRegion': account_info.get('AccountRegion'),
+                'PrimeLevel': account_info.get('PrimeLevel'),
+                'AccountLikes': account_info.get('AccountLikes'),
+                'AccountLastlogin': account_info.get('AccountLastlogin'),
+                'AccountCreateTime': account_create_time,
+                'AccountSeasonId': account_info.get('AccountSeasonId'),
+            },
+            'AccountProfileInfo': {
+                'Title': account_profile_info.get('Title'),
+            },
+            'EquippedItemsInfo': {
+                'EquippedAvatarId': equipped_items_info.get('EquippedAvatarId'),
+                'EquippedBPBadges': equipped_items_info.get('EquippedBPBadges'),
+                'EquippedBPID': equipped_items_info.get('EquippedBPID'),
+                'EquippedBannerId': equipped_items_info.get('EquippedBannerId'),
+                'EquippedOutfit': equipped_items_info.get('EquippedOutfit'),
+                'EquippedWeapon': equipped_items_info.get('EquippedWeapon'),
+                'EquippedSkills': equipped_items_info.get('EquippedSkills'),
+            },
+            'SocialInfo': {
+                'accountId': social_info.get('accountId'),
+                'language': social_info.get('language'),
+                'modePrefer': social_info.get('modePrefer'),
+                'signature': social_info.get('signature'),
+            },
+            'PetInfo': {
+                'id': pet_info.get('id'),
+                'level': pet_info.get('level'),
+                'exp': pet_info.get('exp'),
+                'isSelected': pet_info.get('isSelected'),
+                'skinId': pet_info.get('skinId'),
+                'selectedSkillId': pet_info.get('selectedSkillId'),
+            },
+            'AccountType': find_value(raw_data, 'AccountType'),
+            'ReleaseVersion': find_value(raw_data, 'ReleaseVersion'),
+            'CreditScoreInfo': {
+                'creditScore': credit_score_info.get('creditScore'),
+                'rewardState': credit_score_info.get('rewardState'),
+                'periodicSummaryEndTime': credit_score_info.get('periodicSummaryEndTime'),
+            },
+            'GuildInfo': {
+                'GuildCapacity': guild_info.get('GuildCapacity'),
+                'GuildID': guild_info.get('GuildID'),
+                'GuildLevel': guild_info.get('GuildLevel'),
+                'GuildMember': guild_info.get('GuildMember'),
+                'GuildName': guild_info.get('GuildName'),
+                'GuildOwner': guild_info.get('GuildOwner'),
+            },
+            'GuildOwnerInfo': guild_owner_info,
+        }
 
         if not extracted.get('accountId') and not extracted.get('nickname'):
             return jsonify({'error': 'Account not found'}), 404
