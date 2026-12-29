@@ -447,6 +447,23 @@ HTML_TEMPLATE = """
             overflow: hidden;
             cursor: pointer;
         }
+        .ad-timer-box {
+            background: #0b0e14;
+            border: 1px solid rgba(0, 255, 102, 0.25);
+            border-radius: 12px;
+            padding: 16px 12px;
+            margin-bottom: 12px;
+            display: none;
+            justify-content: center;
+            align-items: center;
+            min-height: 74px;
+            font-family: 'Inter', 'Cairo', sans-serif;
+            font-size: 14px;
+            font-weight: 800;
+            color: var(--accent);
+            direction: ltr;
+            text-align: center;
+        }
         .ad-actions-row {
             display: grid;
             grid-template-columns: 1fr 1fr;
@@ -1021,6 +1038,7 @@ HTML_TEMPLATE = """
 
             <div class="redeem-panel" id="adPanel">
                 <div class="ad-task-box" id="adTaskBox" onclick="handleAdTaskClick()"></div>
+                <div class="ad-timer-box" id="adTimerBox"></div>
                 <div class="ad-actions-row">
                     <button type="button" id="adClickBtn" class="redeem-submit-btn" onclick="closeRedeemModal()">
                         <span>CANCEL</span>
@@ -1320,7 +1338,7 @@ HTML_TEMPLATE = """
                 adBtn.classList.add('active');
                 codePanel.classList.remove('active');
                 adPanel.classList.add('active');
-                injectAdTaskScript();
+                updateAdButtonState();
             } else {
                 adBtn.classList.remove('active');
                 codeBtn.classList.add('active');
@@ -1374,16 +1392,38 @@ HTML_TEMPLATE = """
 
         function updateAdButtonState() {
             const adRewardBtn = document.getElementById('adRewardBtn');
-            if (!adRewardBtn) return;
+            const adBox = document.getElementById('adTaskBox');
+            const adTimerBox = document.getElementById('adTimerBox');
             const adState = getAdClaimState();
-            const span = adRewardBtn.querySelector('span');
+
             if (adState.claimed) {
                 const rem = formatRemainingTime(adState.nextClaimAt - Date.now());
-                adRewardBtn.disabled = true;
-                if (span) span.textContent = `Claimed • ${rem}`;
+                if (adBox) adBox.style.display = 'none';
+                if (adTimerBox) {
+                    adTimerBox.style.display = 'flex';
+                    adTimerBox.textContent = `AN AD WILL APPEAR TO YOU • ${rem}`;
+                }
+                if (adRewardBtn) {
+                    const span = adRewardBtn.querySelector('span');
+                    adRewardBtn.disabled = true;
+                    if (span) span.textContent = 'CLAIMED';
+                }
             } else {
-                adRewardBtn.disabled = false;
-                if (span) span.textContent = 'Verify';
+                if (adTimerBox) {
+                    adTimerBox.style.display = 'none';
+                    adTimerBox.textContent = '';
+                }
+                if (adBox) {
+                    adBox.style.display = 'flex';
+                    if (document.getElementById('adPanel')?.classList.contains('active')) {
+                        injectAdTaskScript();
+                    }
+                }
+                if (adRewardBtn) {
+                    const span = adRewardBtn.querySelector('span');
+                    adRewardBtn.disabled = false;
+                    if (span) span.textContent = 'Verify';
+                }
             }
         }
 
@@ -1396,6 +1436,7 @@ HTML_TEMPLATE = """
                     statusEl.textContent = `You already claimed the AD reward today. Remaining: ${rem}`;
                     statusEl.className = 'redeem-status error';
                 }
+                updateAdButtonState();
                 return;
             }
 
