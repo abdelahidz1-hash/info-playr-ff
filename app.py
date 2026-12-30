@@ -846,6 +846,53 @@ HTML_TEMPLATE = """
             filter: drop-shadow(0 4px 8px rgba(0, 0, 0, 0.55));
         }
 
+        /* Account Creation Date Section */
+        .creation-date-box {
+            background-color: var(--bg-card-inner);
+            border: 1px solid var(--border-subtle);
+            border-radius: 12px;
+            padding: 11px 13px;
+            margin-bottom: 10px;
+            text-align: center;
+            font-size: 13.5px;
+            font-weight: 700;
+            color: #ffffff;
+            letter-spacing: 0.6px;
+        }
+        .creation-years-grid {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 8px;
+            margin-bottom: 10px;
+        }
+        .year-badge-card {
+            background: radial-gradient(circle at center, #10151f 0%, #080a0e 100%);
+            border: 1px solid var(--border-subtle);
+            border-radius: 12px;
+            padding: 8px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 5px;
+            transition: all 0.22s ease;
+        }
+        .year-badge-card:hover {
+            border-color: var(--border-hover);
+            transform: translateY(-2px);
+        }
+        .year-badge-card img {
+            width: 38px;
+            height: 38px;
+            object-fit: contain;
+            filter: drop-shadow(0 3px 6px rgba(0, 0, 0, 0.55));
+        }
+        .year-badge-label {
+            font-size: 10px;
+            font-weight: 700;
+            color: var(--text-secondary);
+        }
+
         /* Bottom Chat Input Bar */
         .chat-input-bar {
             background: rgba(10, 12, 17, 0.85);
@@ -1971,34 +2018,112 @@ HTML_TEMPLATE = """
         }
 
         function getNicknameBadgeUrl(data) {
-            const under5Badge = "https://i.ibb.co/k20X79NP/image.png";
-            const over5Badge = "https://cdn.jsdelivr.net/gh/0xme/ff-resources@main/pngs/300x300/FF_Icon_Celebrity.png";
-            const rawCreateAt = data.createAt;
+            const defaultBadge = "https://i.ibb.co/k20X79NP/image.png";
+            const badge1Year = "https://i.ibb.co/hFgHNJJN/904090014.png";
+            const badge2Years = "https://i.ibb.co/N2wp9tMd/904090015.png";
+            const badge4Years = "https://i.ibb.co/1ftGsZLH/904090024.png";
+            const badge5Years = "https://i.ibb.co/LD10tQgN/904090025.png";
+            const badge6Years = "https://i.ibb.co/PbXG1LP/904090026.png";
+            const badge7Years = "https://i.ibb.co/jPh3jndN/904090027.png";
+            const badge8Years = "https://i.ibb.co/Zpjxq05N/904990070.png";
+            const badge9Years = "https://i.ibb.co/VW6nHk3p/904990071.png";
 
-            if (rawCreateAt !== undefined && rawCreateAt !== null && String(rawCreateAt).trim() !== '') {
-                let ts = Number(rawCreateAt);
-                if (!Number.isNaN(ts) && ts > 0) {
-                    if (ts > 1e12) ts = ts / 1000;
-                    const fiveYearsInSeconds = 5 * 365.25 * 24 * 3600;
-                    const ageInSeconds = (Date.now() / 1000) - ts;
-                    return ageInSeconds >= fiveYearsInSeconds ? over5Badge : under5Badge;
-                }
+            const rawCreateAt = data.createAt ?? data.AccountInfo?.AccountCreateTime;
+            if (rawCreateAt === undefined || rawCreateAt === null || String(rawCreateAt).trim() === '') {
+                return defaultBadge;
+            }
+
+            let createdMs = NaN;
+            const num = Number(rawCreateAt);
+            if (!Number.isNaN(num) && num > 0) {
+                createdMs = num > 1e12 ? num : num * 1000;
+            } else {
                 const parsedDate = Date.parse(String(rawCreateAt));
                 if (!Number.isNaN(parsedDate)) {
-                    const fiveYearsInMs = 5 * 365.25 * 24 * 3600 * 1000;
-                    return (Date.now() - parsedDate) >= fiveYearsInMs ? over5Badge : under5Badge;
+                    createdMs = parsedDate;
                 }
             }
 
-            return under5Badge;
+            if (Number.isNaN(createdMs) || createdMs <= 0) {
+                return defaultBadge;
+            }
+
+            const ageDays = (Date.now() - createdMs) / (1000 * 60 * 60 * 24);
+
+            if (ageDays >= 3287) return badge9Years;
+            if (ageDays >= 2922) return badge8Years;
+            if (ageDays >= 2556) return badge7Years;
+            if (ageDays >= 2191) return badge6Years;
+            if (ageDays >= 1826) return badge5Years;
+            if (ageDays >= 1461) return badge4Years;
+            if (ageDays >= 730)  return badge2Years;
+            if (ageDays >= 365)  return badge1Year;
+
+            return defaultBadge;
+        }
+
+        function buildAccountCreationSectionHtml(data) {
+            const rawCreateAt = data.createAt ?? data.AccountInfo?.AccountCreateTime;
+            let dateText = 'N/A';
+            let ageDays = 0;
+
+            if (rawCreateAt !== undefined && rawCreateAt !== null && String(rawCreateAt).trim() !== '') {
+                let createdDate = null;
+                const num = Number(rawCreateAt);
+                if (!Number.isNaN(num) && num > 0) {
+                    const ms = num > 1e12 ? num : num * 1000;
+                    createdDate = new Date(ms);
+                } else {
+                    const parsed = Date.parse(String(rawCreateAt));
+                    if (!Number.isNaN(parsed)) {
+                        createdDate = new Date(parsed);
+                    }
+                }
+                if (createdDate && !Number.isNaN(createdDate.getTime())) {
+                    const y = createdDate.getUTCFullYear();
+                    const m = createdDate.getUTCMonth() + 1;
+                    const d = createdDate.getUTCDate();
+                    dateText = `${y}/${m}/${d}`;
+                    ageDays = (Date.now() - createdDate.getTime()) / (1000 * 60 * 60 * 24);
+                }
+            }
+
+            const yearBadges = [
+                { label: '1 Year', url: 'https://i.ibb.co/hFgHNJJN/904090014.png', minDays: 365 },
+                { label: '2 Years', url: 'https://i.ibb.co/N2wp9tMd/904090015.png', minDays: 730 },
+                { label: '4 Years', url: 'https://i.ibb.co/1ftGsZLH/904090024.png', minDays: 1461 },
+                { label: '5 Years', url: 'https://i.ibb.co/LD10tQgN/904090025.png', minDays: 1826 },
+                { label: '6 Years', url: 'https://i.ibb.co/PbXG1LP/904090026.png', minDays: 2191 },
+                { label: '7 Years', url: 'https://i.ibb.co/jPh3jndN/904090027.png', minDays: 2556 },
+                { label: '8 Years', url: 'https://i.ibb.co/Zpjxq05N/904990070.png', minDays: 2922 },
+                { label: '9 Years', url: 'https://i.ibb.co/VW6nHk3p/904990071.png', minDays: 3287 }
+            ];
+
+            const cardsHtml = yearBadges.map(badge => {
+                const earned = ageDays >= badge.minDays;
+                const opacityStyle = earned ? 'opacity:1;' : 'opacity:0.35;filter:grayscale(100%);';
+                return `
+                    <div class="year-badge-card" style="${opacityStyle}">
+                        <img src="${badge.url}" alt="${badge.label}">
+                        <span class="year-badge-label">${badge.label}</span>
+                    </div>
+                `;
+            }).join('');
+
+            return `
+                <div class="section-title">
+                    <span>ACCOUNT CREATION DATE</span>
+                </div>
+                <div class="creation-date-box">${escapeHtmlText(dateText)}</div>
+                <div class="creation-years-grid">${cardsHtml}</div>
+            `;
         }
 
         function formatFieldValue(field, data) {
             const raw = data[field];
             const valText = (raw !== undefined && raw !== null && raw !== '') ? raw : 'N/A';
             if (field === 'nickname' && valText !== 'N/A') {
-                const badgeUrl = getNicknameBadgeUrl(data);
-                return `<img src="${badgeUrl}" alt="Badge" class="nickname-badge"><span>${escapeHtmlText(valText)}</span>`;
+                return `<span>${escapeHtmlText(valText)}</span>`;
             }
             if (field === 'language' && valText !== 'N/A') {
                 return `${escapeHtmlText(formatLanguageValue(valText))}`;
@@ -2141,6 +2266,8 @@ HTML_TEMPLATE = """
                             <div>${buildSingleMediaIconHtml(data.headPic)}</div>
                         </div>
                     </div>
+
+                    ${buildAccountCreationSectionHtml(data)}
 
                     <div class="section-title">
                         <span>Weapon Skins</span>
