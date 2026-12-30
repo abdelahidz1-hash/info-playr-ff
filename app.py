@@ -2284,7 +2284,7 @@ def get_player():
     if not uid:
         return jsonify({'error': 'UID is required'}), 400
 
-    api_url = f"https://info-playr-ff-vu11.onrender.com/player?uid={uid}&region={region}"
+    api_url = f"https://info-playr-ff-ucog.onrender.com/player?uid={uid}&region={region}"
     try:
         resp = requests.get(api_url, timeout=10)
         if resp.status_code != 200:
